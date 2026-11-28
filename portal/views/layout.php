@@ -123,9 +123,14 @@ $navLinks = [
         // damaged home-screen apps: once Chrome opens a Custom Tab, display-mode
         // is no longer standalone, so a host bounce keeps the × title bar forever.
         // Cookies are shared via PORTAL_COOKIE_DOMAIN; SEO uses rel=canonical.
+        // Skip on localhost, private LAN IPs, and Portal Lite (Amine-host LAN installs).
         if (window.location.protocol === 'http:') {
           var host = window.location.hostname;
-          if (host === 'localhost' || host === '127.0.0.1') return;
+          if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return;
+          if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)) return;
+          <?php if (\Portal\Support\PortalLite::isEnabled()): ?>
+          return;
+          <?php endif; ?>
           window.location.replace(
             'https://' + host + window.location.pathname + window.location.search + window.location.hash
           );
@@ -167,7 +172,7 @@ $navLinks = [
     <?php require __DIR__ . '/partials/head-icons.php'; ?>
     <title><?= h($title) ?> — <?= h($siteName) ?></title>
     <meta name="description" content="<?= h($metaDescription) ?>">
-    <meta name="robots" content="<?= h((string) ($metaRobots ?? 'index, follow')) ?>">
+    <meta name="robots" content="<?= h((string) ($metaRobots ?? (\Portal\Support\PortalLite::isEnabled() ? 'noindex, nofollow' : 'index, follow'))) ?>">
     <link rel="canonical" href="<?= h($canonicalUrl) ?>">
     <meta property="og:type" content="<?= h((string) ($ogType ?? 'website')) ?>">
     <meta property="og:locale" content="ar_SY">
@@ -221,6 +226,7 @@ window.portalMaterialImageFrameEmpty=function(img){if(!(img instanceof HTMLImage
 <?php require __DIR__ . '/partials/site-header.php'; ?>
 
 <div class="max-w-7xl w-full mx-auto px-4 pt-4 md:pt-6">
+  <?php require __DIR__ . '/partials/portal-lite-banner.php'; ?>
   <?php require __DIR__ . '/partials/amine-service-banner.php'; ?>
 </div>
 

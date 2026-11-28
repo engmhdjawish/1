@@ -121,5 +121,6 @@ $errorSec = (int) ($config['error_display_seconds'] ?? 5);
 $promoInterval = (int) ($config['slideshow_interval_ms'] ?? 20000);
 $promoShowPrice = (bool) ($config['slideshow_show_price'] ?? true);
 $slideshowEnabled = (bool) ($config['slideshow_enabled'] ?? true);
+$portalLite = \Portal\Support\PortalLite::isEnabled();
 
 require dirname(__DIR__) . '/views/price-checker-kiosk.php';

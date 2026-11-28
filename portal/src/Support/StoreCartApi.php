@@ -519,6 +519,10 @@ final class StoreCartApi
     /** @param array<string, mixed> $input */
     private static function submitShareOrder(array $input, string $token): array
     {
+        if (\Portal\Support\PortalLite::isEnabled()) {
+            return self::sharePayload($token, \Portal\Support\PortalLite::orderBlockedMessage(), false, 'error');
+        }
+
         $link = self::shareLinkForToken($token);
         if ($link === null) {
             return self::sharePayload($token, 'الرابط غير صالح.', false, 'error');
@@ -642,6 +646,10 @@ final class StoreCartApi
     /** @param array<string, mixed> $display @param array<string, mixed> $input */
     private static function submitOrder(array $input, array $display): array
     {
+        if (\Portal\Support\PortalLite::isEnabled()) {
+            return self::payload(\Portal\Support\PortalLite::orderBlockedMessage(), false, [], 'error', $display);
+        }
+
         $reprice = StoreCartPricingService::repriceCart(StoreCartService::TOKEN);
         $confirm = (string) ($input['confirm_price_changes'] ?? '') === '1';
         if ($reprice['changes'] !== [] && !$confirm) {

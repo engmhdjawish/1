@@ -1,5 +1,7 @@
 # نشر الموقع على Windows + IIS (نفس سيرفر الأمين)
 
+> **Portal Lite (LAN فقط، بدون إرسال طلبات):** انظر [`PORTAL-LITE-AMINE.md`](./PORTAL-LITE-AMINE.md) — تفعيل `PORTAL_LITE=1` وربط Amine على `127.0.0.1`.
+
 الموقع (PHP) و**API الأمين** (.NET + SQL Server) يعملان على **نفس السيرفر** بدون تعارض:
 
 | المكوّن | القاعدة | المنفذ المعتاد |

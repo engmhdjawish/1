@@ -41,6 +41,9 @@ declare(strict_types=1);
   <link rel="stylesheet" href="<?= h(portal_asset_url('/css/price-checker.css')) ?>" />
 </head>
 <body class="text-on-surface bg-surface">
+  <?php if (!empty($portalLite)): ?>
+  <div class="fixed top-2 left-2 z-[100] rounded-full bg-amber-500 text-white text-xs font-extrabold px-3 py-1 shadow" role="status">Lite · شبكة محلية</div>
+  <?php endif; ?>
 
   <div id="loading-overlay" class="loading-overlay is-hidden"><div class="spinner"></div></div>
 

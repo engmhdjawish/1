@@ -45,6 +45,10 @@ final class StoreCartRequest
      */
     public static function handleSubmitOrderPostFromInput(array $input, array $display): array
     {
+        if (\Portal\Support\PortalLite::isEnabled()) {
+            return ['ok' => false, 'message' => \Portal\Support\PortalLite::orderBlockedMessage()];
+        }
+
         if (!($display['allow_order'] ?? false)) {
             return ['ok' => false, 'message' => 'سياسة المتجر لا تسمح بإرسال الطلبات.'];
         }

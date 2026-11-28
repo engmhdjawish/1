@@ -66,14 +66,14 @@ final class StoreCatalogService
         }
 
         $showPrice = self::policyFlag($policy['show_price'] ?? false);
-        $guestDisplayCache = [
+        $guestDisplayCache = \Portal\Support\PortalLite::applyDisplayOptions([
             'show_price' => $showPrice,
             'show_quantity' => self::policyFlag($policy['show_quantity'] ?? false),
             'allow_cart' => self::policyFlag($policy['allow_cart'] ?? false),
             'allow_order' => self::policyFlag($policy['allow_order'] ?? false),
             'show_images' => true,
             'price_mode' => StorePricePreference::priceModeForDisplay($showPrice),
-        ];
+        ]);
 
         return $guestDisplayCache;
     }
@@ -111,14 +111,14 @@ final class StoreCatalogService
             $showQuantity = \Portal\Auth\WebSession::hasPermission('store.view_stock');
         }
 
-        self::$displayOptionsCache = [
+        self::$displayOptionsCache = \Portal\Support\PortalLite::applyDisplayOptions([
             'show_price' => $showPrice,
             'show_quantity' => $showQuantity,
             'allow_cart' => self::policyFlag($policy['allow_cart'] ?? false),
             'allow_order' => self::policyFlag($policy['allow_order'] ?? false),
             'show_images' => true,
             'price_mode' => StorePricePreference::priceModeForDisplay($showPrice),
-        ];
+        ]);
 
         return self::$displayOptionsCache;
     }
@@ -150,7 +150,7 @@ final class StoreCatalogService
             $merged['price_mode'] = 'none';
         }
 
-        return $merged;
+        return \Portal\Support\PortalLite::applyDisplayOptions($merged);
     }
 
     /** هل يُعرض مبدّل العملة في الهيدر (سياسة الوصول أو أقسام رئيسية بأسعار). */
@@ -277,7 +277,9 @@ final class StoreCatalogService
             ? $sectionContext['display_options']
             : [];
 
-        return section_catalog_display_options($sectionDisplay, $display);
+        return \Portal\Support\PortalLite::applyDisplayOptions(
+            section_catalog_display_options($sectionDisplay, $display)
+        );
     }
 
     /**
