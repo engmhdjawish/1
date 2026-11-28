@@ -94,18 +94,22 @@ if (-not $SiteName) {
     Write-Warn "Site name not specified - using: $SiteName"
 }
 
-# Prefer forward slashes inside appcmd collection indexers (backslash breaks parsing).
-$phpCgiAppCmd = ($PhpCgiPath -replace '\\', '/')
+# Handler scriptProcessor MUST match FastCGI fullPath exactly (same slash style).
+# Use the resolved Windows path for both.
+$phpCgiForIis = $PhpCgiPath
+
+function Remove-PhpHandlerIfPresent([string]$ConfigPath) {
+    $existing = & $appcmd list config $ConfigPath /section:handlers 2>&1 | Out-String
+    if ($existing -match "PHP_via_FastCGI") {
+        & $appcmd set config $ConfigPath /section:handlers "/-[name='PHP_via_FastCGI']" 2>$null | Out-Null
+    }
+}
 
 function Add-PhpHandler([string]$ConfigPath) {
-    $existing = & $appcmd list config $ConfigPath /section:handlers 2>&1 | Out-String
-    if ($existing -match "PHP_via_FastCGI" -or $existing -match "path=\"?\*\.php") {
-        Write-Warn "Handler for *.php already present at $ConfigPath - skipping add"
-        return $true
-    }
+    Remove-PhpHandlerIfPresent $ConfigPath
 
     # Pass /+[…] as ONE argument — PowerShell must not split on commas/spaces.
-    $addArg = "/+[name='PHP_via_FastCGI',path='*.php',verb='*',modules='FastCgiModule',scriptProcessor='$phpCgiAppCmd',resourceType='Either',requireAccess='Script']"
+    $addArg = "/+[name='PHP_via_FastCGI',path='*.php',verb='*',modules='FastCgiModule',scriptProcessor='$phpCgiForIis',resourceType='Either',requireAccess='Script']"
     $handlerResult = & $appcmd set config $ConfigPath /section:handlers $addArg 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Warn "Site/path handler failed ($ConfigPath): $handlerResult"
@@ -115,11 +119,12 @@ function Add-PhpHandler([string]$ConfigPath) {
     return $true
 }
 
-Write-Step "Adding PHP handler to site: $SiteName"
+Write-Step "Adding PHP handler to site: $SiteName (scriptProcessor=$phpCgiForIis)"
 $added = Add-PhpHandler "$SiteName/"
 if (-not $added) {
     Write-Step 'Falling back to server-level (apphost) PHP handler'
-    $addArg = "/+[name='PHP_via_FastCGI',path='*.php',verb='*',modules='FastCgiModule',scriptProcessor='$phpCgiAppCmd',resourceType='Either',requireAccess='Script']"
+    Remove-PhpHandlerIfPresent 'MACHINE/WEBROOT/APPHOST'
+    $addArg = "/+[name='PHP_via_FastCGI',path='*.php',verb='*',modules='FastCgiModule',scriptProcessor='$phpCgiForIis',resourceType='Either',requireAccess='Script']"
     $handlerResult = & $appcmd set config /section:system.webServer/handlers $addArg /commit:apphost 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Fail "Could not add PHP handler: $handlerResult"
