@@ -227,13 +227,13 @@ final class MaterialImageLinkService
     {
         $imageGuid = trim($imageGuid);
         $fileName = basename(str_replace('\\', '/', trim($fileName)));
+        $resolvedGuid = self::resolveAmineImageGuidForDelete($imageGuid, $fileName);
 
-        $imageGuid = self::resolveAmineImageGuidForDelete($imageGuid, $fileName);
-        if ($imageGuid === '') {
-            return ['ok' => false, 'message' => 'تعذر تحديد معرف الصورة (GUID) في bm000.'];
+        if ($resolvedGuid === '' && $fileName === '') {
+            return ['ok' => false, 'message' => 'تعذر تحديد معرف الصورة (GUID) أو اسم الملف.'];
         }
 
-        $amineDelete = self::deleteOnAmine($imageGuid, $fileName);
+        $amineDelete = self::deleteOnAmine($resolvedGuid, $fileName);
         if (!($amineDelete['ok'] ?? false)) {
             return [
                 'ok' => false,
@@ -241,7 +241,11 @@ final class MaterialImageLinkService
             ];
         }
 
-        MaterialImageSyncService::purgeImageRecords($imageGuid, $fileName);
+        $purgeGuid = trim((string) ($amineDelete['image_guid'] ?? $resolvedGuid));
+        MaterialImageSyncService::purgeImageRecords($purgeGuid, $fileName);
+        if ($imageGuid !== '' && strcasecmp($imageGuid, $purgeGuid) !== 0) {
+            MaterialImageSyncService::purgeImageRecords($imageGuid, '');
+        }
 
         return [
             'ok' => true,
@@ -445,18 +449,54 @@ final class MaterialImageLinkService
     private static function deleteOnAmine(string $imageGuid, string $fileName): array
     {
         $imageGuid = trim($imageGuid);
-        if ($imageGuid === '') {
-            return ['ok' => false, 'message' => 'معرف الصورة (GUID) مطلوب.'];
+        $fileName = basename(str_replace('\\', '/', trim($fileName)));
+        if ($imageGuid === '' && $fileName === '') {
+            return ['ok' => false, 'message' => 'معرف الصورة (GUID) أو اسم الملف مطلوب.'];
         }
 
-        $result = self::attemptAmineDeleteByGuid($imageGuid);
-        if (($result['ok'] ?? false) || self::isAmineDeleteAlreadyApplied($result, $imageGuid, $fileName)) {
-            return ['ok' => true, 'message' => '', 'image_guid' => $imageGuid];
+        $guidsTried = [];
+        $lastResult = ['ok' => false, 'message' => 'فشل حذف الصورة من bm000.', 'status' => 0];
+
+        if ($imageGuid !== '') {
+            $guidsTried[$imageGuid] = true;
+            $lastResult = self::attemptAmineDeleteByGuid($imageGuid);
+            if (($lastResult['ok'] ?? false) || self::isAmineDeleteAlreadyApplied($lastResult, $imageGuid, $fileName)) {
+                return ['ok' => true, 'message' => '', 'image_guid' => $imageGuid];
+            }
+        }
+
+        // IIS may answer DELETE with 404 (not only 405) while the row still exists — try POST + by-file.
+        $altGuid = '';
+        if ($fileName !== '' && !str_contains($fileName, '..')) {
+            $altGuid = self::lookupAmineImageGuidByFileName($fileName);
+            if ($altGuid !== '' && !isset($guidsTried[$altGuid])) {
+                $guidsTried[$altGuid] = true;
+                $lastResult = self::attemptAmineDeleteByGuid($altGuid);
+                if (($lastResult['ok'] ?? false) || self::isAmineDeleteAlreadyApplied($lastResult, $altGuid, $fileName)) {
+                    return ['ok' => true, 'message' => '', 'image_guid' => $altGuid];
+                }
+            }
+
+            $byFile = self::attemptAmineDeleteByFileName($fileName);
+            if (($byFile['ok'] ?? false) || self::isAmineDeleteAlreadyApplied($byFile, $altGuid !== '' ? $altGuid : $imageGuid, $fileName)) {
+                return ['ok' => true, 'message' => '', 'image_guid' => $altGuid !== '' ? $altGuid : $imageGuid];
+            }
+            if ((int) ($byFile['status'] ?? 0) > 0) {
+                $lastResult = $byFile;
+            }
+        }
+
+        // Image already gone from Amine (stale portal card / deleted staging) — treat as success.
+        $effectiveGuid = $altGuid !== '' ? $altGuid : $imageGuid;
+        if ($effectiveGuid === '' || !self::imageGuidExistsOnAmine($effectiveGuid)) {
+            if ($fileName === '' || self::lookupAmineImageGuidByFileName($fileName) === '') {
+                return ['ok' => true, 'message' => '', 'image_guid' => $effectiveGuid];
+            }
         }
 
         return [
             'ok' => false,
-            'message' => (string) ($result['message'] ?? 'فشل حذف الصورة من bm000 بالمعرف.'),
+            'message' => (string) ($lastResult['message'] ?? 'فشل حذف الصورة من bm000 بالمعرف.'),
         ];
     }
 
@@ -465,16 +505,14 @@ final class MaterialImageLinkService
      */
     private static function isAmineDeleteAlreadyApplied(array $result, string $imageGuid, string $fileName): bool
     {
-        if ((int) ($result['status'] ?? 0) !== 404) {
+        $status = (int) ($result['status'] ?? 0);
+        // 404 on DELETE often means "row gone"; also accept after POST fallback failed the same way.
+        if ($status !== 404) {
             return false;
         }
 
         $imageGuid = trim($imageGuid);
-        if ($imageGuid === '') {
-            return false;
-        }
-
-        if (self::imageGuidExistsOnAmine($imageGuid)) {
+        if ($imageGuid !== '' && self::imageGuidExistsOnAmine($imageGuid)) {
             return false;
         }
 
@@ -494,18 +532,101 @@ final class MaterialImageLinkService
      */
     private static function attemptAmineDeleteByGuid(string $imageGuid): array
     {
+        $imageGuid = trim($imageGuid);
+        if ($imageGuid === '') {
+            return ['ok' => false, 'message' => 'معرف الصورة مطلوب.', 'status' => 0];
+        }
+
         try {
             $response = ApiClient::delete('/api/material-images/' . rawurlencode($imageGuid));
         } catch (Throwable $exception) {
             return ['ok' => false, 'message' => $exception->getMessage(), 'status' => 0];
         }
 
+        $parsed = self::parseAmineDeleteResponse($response);
+        if ($parsed['ok']) {
+            return $parsed;
+        }
+
+        // IIS WebDAV / requestFiltering often break DELETE as 405 — and sometimes as 404.
+        if (in_array((int) ($parsed['status'] ?? 0), [404, 405, 501], true)) {
+            try {
+                $response = ApiClient::postJson(
+                    '/api/material-images/' . rawurlencode($imageGuid) . '/delete',
+                    []
+                );
+            } catch (Throwable $exception) {
+                return ['ok' => false, 'message' => $exception->getMessage(), 'status' => 0];
+            }
+
+            $postParsed = self::parseAmineDeleteResponse($response);
+            if ($postParsed['ok']) {
+                return $postParsed;
+            }
+
+            // Prefer POST status/message when DELETE was blocked.
+            return $postParsed;
+        }
+
+        return $parsed;
+    }
+
+    /**
+     * @return array{ok: bool, message: string, status?: int}
+     */
+    private static function attemptAmineDeleteByFileName(string $fileName): array
+    {
+        $fileName = basename(str_replace('\\', '/', trim($fileName)));
+        if ($fileName === '' || str_contains($fileName, '..')) {
+            return ['ok' => false, 'message' => 'اسم الملف غير صالح.', 'status' => 0];
+        }
+
+        $query = ['fileName' => $fileName];
+        try {
+            $response = ApiClient::delete('/api/material-images/by-file?' . ApiClient::buildQueryString($query));
+        } catch (Throwable $exception) {
+            $response = ['ok' => false, 'status' => 0, 'error' => $exception->getMessage()];
+        }
+
+        $parsed = self::parseAmineDeleteResponse($response);
+        if ($parsed['ok']) {
+            return $parsed;
+        }
+
+        if (in_array((int) ($parsed['status'] ?? 0), [404, 405, 501], true)) {
+            try {
+                $response = ApiClient::postJson(
+                    '/api/material-images/by-file/delete?' . ApiClient::buildQueryString($query),
+                    []
+                );
+            } catch (Throwable $exception) {
+                return ['ok' => false, 'message' => $exception->getMessage(), 'status' => 0];
+            }
+
+            return self::parseAmineDeleteResponse($response);
+        }
+
+        return $parsed;
+    }
+
+    /**
+     * @param array{ok?: bool, status?: int, error?: string, data?: mixed} $response
+     * @return array{ok: bool, message: string, status: int}
+     */
+    private static function parseAmineDeleteResponse(array $response): array
+    {
         $status = (int) ($response['status'] ?? 0);
         if (($response['ok'] ?? false) || $status === 204) {
             return ['ok' => true, 'message' => '', 'status' => $status];
         }
 
-        $message = (string) ($response['error'] ?? ($response['data']['message'] ?? 'فشل طلب الحذف.'));
+        $message = (string) ($response['error'] ?? '');
+        if ($message === '' && is_array($response['data'] ?? null)) {
+            $message = (string) ($response['data']['message'] ?? $response['data']['Message'] ?? '');
+        }
+        if ($message === '') {
+            $message = 'فشل طلب الحذف.';
+        }
         if ($status > 0) {
             $message = '[' . $status . '] ' . $message;
         }
@@ -894,26 +1015,76 @@ final class MaterialImageLinkService
     }
 
     /**
-     * @param array{ok: bool, message: string, linked: int, failed: int, items: list<array<string, mixed>>} $result
-     * @return array{ok: bool, message: string, linked: int, failed: int, items: list<array<string, mixed>>, staging_kept?: bool}
+     * @param array{ok: bool, message: string, linked: int, failed: int, items: list<array<string, mixed>>, staging_deleted?: bool, staging_still_linked?: bool} $result
+     * @return array{ok: bool, message: string, linked: int, failed: int, items: list<array<string, mixed>>, staging_kept?: bool, local_pending?: int}
      */
     private static function finalizeAssignResult(array $result, string $sourceFileName, string $amineSourceGuid): array
     {
         $linked = (int) ($result['linked'] ?? 0);
         $failed = (int) ($result['failed'] ?? 0);
-        $canCleanupStaging = $linked > 0 && $failed === 0;
+        $localPending = (int) ($result['local_pending'] ?? 0);
+        $amineSourceGuid = trim($amineSourceGuid);
 
-        if ($canCleanupStaging) {
+        if ($localPending === 0) {
             foreach ($result['items'] ?? [] as $item) {
-                if (!is_array($item) || !($item['ok'] ?? false)) {
+                if (!is_array($item)) {
                     continue;
                 }
-                if (empty($item['local_synced'])) {
-                    $canCleanupStaging = false;
-                    break;
+                if (!empty($item['amine_linked']) && empty($item['local_synced'])) {
+                    $localPending++;
                 }
             }
+            if ($localPending > 0) {
+                $result['local_pending'] = $localPending;
+            }
         }
+
+        $stagingDeletedOnAmine = !empty($result['staging_deleted']);
+        $stagingStillLinked = !empty($result['staging_still_linked']);
+        if (!$stagingDeletedOnAmine && !$stagingStillLinked && $amineSourceGuid !== '') {
+            // assign-to-materials deletes unlinked staging on Amine; detect that even if the flag is absent.
+            $stagingDeletedOnAmine = !self::imageGuidExistsOnAmine($amineSourceGuid);
+        }
+
+        $allAmineLinked = $linked > 0 && $failed === 0;
+        if (!$allAmineLinked && $linked > 0) {
+            $amineLinkedCount = 0;
+            $hardFailures = 0;
+            foreach ($result['items'] ?? [] as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                if (!empty($item['amine_linked']) || (!empty($item['ok']) && !empty($item['image_guid']))) {
+                    $amineLinkedCount++;
+                } elseif (!($item['ok'] ?? false)) {
+                    $hardFailures++;
+                }
+            }
+            if ($amineLinkedCount > 0 && $hardFailures === 0) {
+                $allAmineLinked = true;
+                $result['ok'] = true;
+                $result['failed'] = 0;
+                $failed = 0;
+            }
+        }
+
+        // Amine already retired the staging source — always purge portal copies of that dead GUID.
+        if ($stagingDeletedOnAmine && $amineSourceGuid !== '') {
+            self::purgePortalStagingOnly($sourceFileName, $amineSourceGuid);
+            self::keepOnlyDisplayCopies($result);
+            $result['staging_kept'] = false;
+            if ($localPending > 0) {
+                $message = trim((string) ($result['message'] ?? ''));
+                $note = 'النسخ المحلية الناقصة تُكمَّل تلقائياً في الخلفية.';
+                if ($message === '' || !str_contains($message, 'الخلفية')) {
+                    $result['message'] = trim($message . ' ' . $note);
+                }
+            }
+
+            return $result;
+        }
+
+        $canCleanupStaging = $allAmineLinked && $localPending === 0 && !$stagingStillLinked;
 
         if ($canCleanupStaging) {
             self::cleanupStagingSourceAfterAssign($sourceFileName, $amineSourceGuid);
@@ -925,7 +1096,11 @@ final class MaterialImageLinkService
 
         if ($linked > 0 || $failed > 0) {
             $result['staging_kept'] = true;
-            $keepNote = 'أُبقي الملف المرحلي على الموقع والأمين لأنه لم تكتمل كل النسخ المحلية.';
+            if ($stagingStillLinked) {
+                $keepNote = 'أُبقي الملف المرحلي لأنه ما زال مرتبطاً بمادة أخرى.';
+            } else {
+                $keepNote = 'أُبقي الملف المرحلي على الموقع والأمين لأنه لم تكتمل كل النسخ المحلية.';
+            }
             $message = trim((string) ($result['message'] ?? ''));
             if ($message === '' || !str_contains($message, 'المرحلي')) {
                 $result['message'] = trim($message . ' ' . $keepNote);
@@ -933,6 +1108,17 @@ final class MaterialImageLinkService
         }
 
         return $result;
+    }
+
+    private static function purgePortalStagingOnly(string $sourceFileName, string $amineSourceGuid): void
+    {
+        $sourceFileName = basename(str_replace('\\', '/', trim($sourceFileName)));
+        $amineSourceGuid = trim($amineSourceGuid);
+
+        MaterialImageSyncService::purgeImageRecords($amineSourceGuid, $sourceFileName);
+        if ($sourceFileName !== '') {
+            MaterialImageStorageService::deleteLocalFile($sourceFileName);
+        }
     }
 
     private static function cleanupStagingSourceAfterAssign(string $sourceFileName, string $amineSourceGuid): void
@@ -944,10 +1130,7 @@ final class MaterialImageLinkService
             self::deleteOnAmine($amineSourceGuid, $sourceFileName);
         }
 
-        MaterialImageSyncService::purgeImageRecords($amineSourceGuid, $sourceFileName);
-        if ($sourceFileName !== '') {
-            MaterialImageStorageService::deleteLocalFile($sourceFileName);
-        }
+        self::purgePortalStagingOnly($sourceFileName, $amineSourceGuid);
     }
 
     /**
@@ -1057,8 +1240,18 @@ final class MaterialImageLinkService
             return self::assignError('لم يُرجع API الأمين أي نتائج ربط للصورة «' . $sourceFileName . '».');
         }
 
+        $stagingDeleted = filter_var(
+            $data['stagingDeleted'] ?? $data['StagingDeleted'] ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
+        $stagingStillLinked = filter_var(
+            $data['stagingStillLinked'] ?? $data['StagingStillLinked'] ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
+
         $linked = 0;
         $failed = 0;
+        $localPending = 0;
         $results = [];
 
         foreach ($items as $item) {
@@ -1093,18 +1286,24 @@ final class MaterialImageLinkService
             );
 
             if (!($localCopy['ok'] ?? false)) {
-                $failed++;
+                // Amine already linked — do not count as hard failure (avoids keeping a dead staging GUID).
+                $linked++;
+                $localPending++;
                 $results[] = [
                     'material_guid' => $materialGuid,
                     'material_name' => $materialName,
                     'material_code' => $materialCode,
                     'image_guid' => $imageGuid,
                     'file_name' => $storedFileName,
-                    'ok' => false,
+                    'ok' => true,
                     'local_synced' => false,
                     'amine_linked' => true,
-                    'message' => (string) ($localCopy['message'] ?? 'تم الربط على الأمين لكن تعذر حفظ النسخة على الموقع.'),
+                    'message' => (string) ($localCopy['message'] ?? 'تم الربط على الأمين — تُكمَّل نسخة الموقع في الخلفية.'),
                 ];
+                self::purgeReplacedMaterialImage(
+                    (string) ($previousPictureGuids[$materialGuid] ?? ''),
+                    $imageGuid
+                );
                 continue;
             }
 
@@ -1124,14 +1323,17 @@ final class MaterialImageLinkService
                 'extra_file_name' => (string) ($localCopy['extra_file_name'] ?? ''),
                 'ok' => true,
                 'local_synced' => true,
+                'amine_linked' => true,
                 'message' => 'تم الربط وحفظ النسخة على الموقع.',
             ];
         }
 
         $ok = $linked > 0 && $failed === 0;
-        if ($linked > 0 && $failed > 0) {
-            $message = 'رُبطت ' . $linked . ' مادة محلياً وفشلت ' . $failed
-                . ' (على الأمين قد تكون رُبطت لكن بلا نسخة موقع). الملف المرحلي باقٍ.';
+        if ($ok && $localPending > 0) {
+            $message = 'تم ربط ' . $linked . ' مادة على الأمين من «' . $sourceFileName . '».'
+                . ' تُكمَّل ' . $localPending . ' نسخة محلية تلقائياً في الخلفية.';
+        } elseif ($linked > 0 && $failed > 0) {
+            $message = 'رُبطت ' . $linked . ' مادة وفشلت ' . $failed . '.';
         } elseif ($linked > 0) {
             $message = 'تم ربط ' . $linked . ' مادة من الصورة «' . $sourceFileName . '» مع حفظ النسخ على الموقع.';
         } else {
@@ -1143,6 +1345,9 @@ final class MaterialImageLinkService
             'message' => $message,
             'linked' => $linked,
             'failed' => $failed,
+            'local_pending' => $localPending,
+            'staging_deleted' => $stagingDeleted,
+            'staging_still_linked' => $stagingStillLinked,
             'items' => $results,
         ];
     }

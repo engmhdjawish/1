@@ -200,6 +200,7 @@ final class MaterialImageStorageService
         $fileName = (string) ($result['file_name'] ?? '');
         $localPath = self::safeJoin($settings['images_dir'], $fileName) ?? '';
         $thumbPath = self::safeJoin($settings['thumbnails_dir'], $fileName);
+        $alreadyExists = (bool) ($result['already_exists'] ?? false);
 
         try {
             MaterialImageSyncService::enqueue($fileName, $localPath, $thumbPath, $uploadedByUserId);
@@ -210,6 +211,19 @@ final class MaterialImageStorageService
                 'file_name' => $fileName,
                 'replaced' => (bool) ($result['replaced'] ?? false),
                 'local_path' => $localPath,
+            ];
+        }
+
+        if ($alreadyExists) {
+            return [
+                'ok' => true,
+                'message' => 'الصورة «' . $fileName . '» ما زالت غير مرتبطة وجاهزة للربط — لم تُرفع نسخة إضافية.',
+                'file_name' => $fileName,
+                'replaced' => false,
+                'renamed' => (bool) ($result['renamed'] ?? false),
+                'requested_name' => (string) ($result['requested_name'] ?? $fileName),
+                'local_path' => $localPath,
+                'already_exists' => true,
             ];
         }
 
@@ -1508,6 +1522,18 @@ final class MaterialImageStorageService
                 'stored_file_name' => $stored,
                 'has_local' => true,
                 'local_path' => $localPath,
+            ];
+        }
+
+        // Older Amine GUID after a same-bytes re-upload may lack a local name match —
+        // serve via GUID (pull-on-demand) so the card is not blank.
+        if ($imageGuid !== '') {
+            return [
+                'preview_url' => self::imageGuidUrl($imageGuid, true),
+                'preview_full_url' => self::imageGuidUrl($imageGuid, false),
+                'stored_file_name' => '',
+                'has_local' => false,
+                'local_path' => '',
             ];
         }
 
@@ -2883,7 +2909,9 @@ final class MaterialImageStorageService
     }
 
     /**
-     * Skip saving when the same bytes are already on disk or in the sync queue (resume-safe).
+     * Resume-safe only: reuse same bytes when a staging copy is still available
+     * (pending/syncing, or synced+unlinked on Amine). Otherwise return null so a
+     * fresh unique file is saved and appears again under «غير المرتبطة».
      *
      * @return array{ok: bool, message: string, file_name?: string, replaced?: bool, renamed?: bool, requested_name?: string, already_exists?: bool}|null
      */
@@ -2900,68 +2928,40 @@ final class MaterialImageStorageService
         }
         $incomingHash = strtolower($incomingHash);
 
-        $existingPath = self::safeJoin($imagesDir, $requestedName);
-        if ($existingPath !== null && is_file($existingPath)) {
-            $existingHash = hash_file('sha256', $existingPath);
-            if (is_string($existingHash) && strtolower($existingHash) === $incomingHash) {
-                if (!$fromHttpUpload) {
-                    @unlink($tmpPath);
-                }
-                self::ensureThumbnailForPath($existingPath, $requestedName, $thumbnailsDir);
-
-                return [
-                    'ok' => true,
-                    'message' => 'تم',
-                    'file_name' => $requestedName,
-                    'replaced' => false,
-                    'renamed' => false,
-                    'requested_name' => $requestedName,
-                    'already_exists' => true,
-                ];
-            }
+        $reusable = MaterialImageSyncService::findReusableStagingByHash($incomingHash);
+        if ($reusable === null) {
+            return null;
         }
 
-        $queuedName = MaterialImageSyncService::findQueuedFileNameByHash($incomingHash);
-        if ($queuedName !== null) {
-            $queuedPath = self::safeJoin($imagesDir, $queuedName);
-            if ($queuedPath !== null && is_file($queuedPath)) {
-                $queuedHash = hash_file('sha256', $queuedPath);
-                if (is_string($queuedHash) && strtolower($queuedHash) === $incomingHash) {
-                    if (!$fromHttpUpload) {
-                        @unlink($tmpPath);
-                    }
-
-                    return [
-                        'ok' => true,
-                        'message' => 'تم',
-                        'file_name' => $queuedName,
-                        'replaced' => false,
-                        'renamed' => strcasecmp($queuedName, $requestedName) !== 0,
-                        'requested_name' => $requestedName,
-                        'already_exists' => true,
-                    ];
-                }
-            }
+        $fileName = (string) ($reusable['file_name'] ?? '');
+        if ($fileName === '') {
+            return null;
         }
 
-        $localName = self::findLocalFileNameByHashNearName($imagesDir, $incomingHash, $requestedName);
-        if ($localName !== null) {
-            if (!$fromHttpUpload) {
-                @unlink($tmpPath);
-            }
-
-            return [
-                'ok' => true,
-                'message' => 'تم',
-                'file_name' => $localName,
-                'replaced' => false,
-                'renamed' => strcasecmp($localName, $requestedName) !== 0,
-                'requested_name' => $requestedName,
-                'already_exists' => true,
-            ];
+        $existingPath = self::safeJoin($imagesDir, $fileName);
+        if ($existingPath === null || !is_file($existingPath)) {
+            return null;
         }
 
-        return null;
+        $existingHash = hash_file('sha256', $existingPath);
+        if (!is_string($existingHash) || strtolower($existingHash) !== $incomingHash) {
+            return null;
+        }
+
+        if (!$fromHttpUpload) {
+            @unlink($tmpPath);
+        }
+        self::ensureThumbnailForPath($existingPath, $fileName, $thumbnailsDir);
+
+        return [
+            'ok' => true,
+            'message' => 'تم',
+            'file_name' => $fileName,
+            'replaced' => false,
+            'renamed' => strcasecmp($fileName, $requestedName) !== 0,
+            'requested_name' => $requestedName,
+            'already_exists' => true,
+        ];
     }
 
     private static function findLocalFileNameByHashNearName(string $directory, string $sha256, string $requestedName): ?string

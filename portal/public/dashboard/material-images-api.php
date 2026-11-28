@@ -7,6 +7,7 @@ ob_start();
 require dirname(__DIR__, 2) . '/bootstrap.php';
 
 use Portal\Auth\WebSession;
+use Portal\Services\MaterialImageAssignJobService;
 use Portal\Services\MaterialImageBackgroundWorkerService;
 use Portal\Services\MaterialImageLinkService;
 use Portal\Services\MaterialImageOrphanCleanupService;
@@ -326,43 +327,57 @@ if ($method === 'POST') {
     }
 
     if ($action === 'assign-materials') {
-        @set_time_limit(120);
         $sourceFileName = trim((string) ($_POST['source_file_name'] ?? ''));
         $amineSourceGuid = trim((string) ($_POST['amine_image_guid'] ?? ''));
         $materialGuids = $_POST['material_guids'] ?? ($_POST['material_guids[]'] ?? []);
         if (!is_array($materialGuids)) {
             $materialGuids = [$materialGuids];
         }
-        $addDetails = false;
-        $processed = [];
-        $result = MaterialImageLinkService::assignError('خطأ غير متوقع أثناء الربط.');
+        $syncNow = filter_var($_POST['sync'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $processed = MaterialImageLinkService::collectProcessedUploads(
+            is_array($_FILES['processed_image'] ?? null) ? $_FILES['processed_image'] : null
+        );
 
-        try {
-            $processed = MaterialImageLinkService::collectProcessedUploads(
-                is_array($_FILES['processed_image'] ?? null) ? $_FILES['processed_image'] : null
-            );
-
-            $result = MaterialImageLinkService::assign(
-                $sourceFileName,
-                $materialGuids,
-                $userId,
-                $amineSourceGuid !== '' ? $amineSourceGuid : null,
-                $processed,
-                $addDetails
-            );
-        } catch (Throwable $exception) {
-            $result = MaterialImageLinkService::assignError(
-                'خطأ أثناء الربط: ' . $exception->getMessage()
-            );
-        } finally {
-            foreach ($processed as $path) {
-                MaterialImageStorageService::deleteTempProcessedFile($path);
+        // Processed image uploads still run inline (temp files would not survive a background worker).
+        if ($syncNow || $processed !== []) {
+            @set_time_limit(120);
+            $result = MaterialImageLinkService::assignError('خطأ غير متوقع أثناء الربط.');
+            try {
+                $result = MaterialImageLinkService::assign(
+                    $sourceFileName,
+                    $materialGuids,
+                    $userId,
+                    $amineSourceGuid !== '' ? $amineSourceGuid : null,
+                    $processed,
+                    false
+                );
+            } catch (Throwable $exception) {
+                $result = MaterialImageLinkService::assignError(
+                    'خطأ أثناء الربط: ' . $exception->getMessage()
+                );
+            } finally {
+                foreach ($processed as $path) {
+                    MaterialImageStorageService::deleteTempProcessedFile($path);
+                }
             }
+            materialImagesApiJson(array_merge($result, [
+                'sync' => MaterialImageSyncService::stats(),
+            ]));
         }
 
+        $result = MaterialImageAssignJobService::enqueue('assign', [
+            'source_file_name' => $sourceFileName,
+            'amine_image_guid' => $amineSourceGuid,
+            'material_guids' => $materialGuids,
+        ], $userId);
         materialImagesApiJson(array_merge($result, [
             'sync' => MaterialImageSyncService::stats(),
         ]));
+    }
+
+    if ($action === 'assign-job-status') {
+        $jobId = trim((string) ($_POST['job_id'] ?? $_GET['job_id'] ?? ''));
+        materialImagesApiJson(MaterialImageAssignJobService::getStatus($jobId, $userId));
     }
 
     if ($action === 'unlink-image') {
@@ -410,7 +425,6 @@ if ($method === 'POST') {
     }
 
     if ($action === 'reassign-materials') {
-        @set_time_limit(120);
         $sourceFileName = trim((string) ($_POST['source_file_name'] ?? ''));
         $imageGuid = trim((string) ($_POST['image_guid'] ?? ''));
         $materialGuid = trim((string) ($_POST['material_guid'] ?? ''));
@@ -419,34 +433,45 @@ if ($method === 'POST') {
         if (!is_array($materialGuids)) {
             $materialGuids = [$materialGuids];
         }
-        $addDetails = false;
-        $processed = [];
-        $result = MaterialImageLinkService::assignError('خطأ غير متوقع أثناء الاستبدال.');
+        $syncNow = filter_var($_POST['sync'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $processed = MaterialImageLinkService::collectProcessedUploads(
+            is_array($_FILES['processed_image'] ?? null) ? $_FILES['processed_image'] : null
+        );
 
-        try {
-            $processed = MaterialImageLinkService::collectProcessedUploads(
-                is_array($_FILES['processed_image'] ?? null) ? $_FILES['processed_image'] : null
-            );
-
-            $result = MaterialImageLinkService::reassign(
-                $sourceFileName,
-                $amineSourceGuid !== '' ? $amineSourceGuid : $imageGuid,
-                $materialGuid !== '' ? $materialGuid : null,
-                $materialGuids,
-                $userId,
-                $processed,
-                $addDetails
-            );
-        } catch (Throwable $exception) {
-            $result = MaterialImageLinkService::assignError(
-                'خطأ أثناء الاستبدال: ' . $exception->getMessage()
-            );
-        } finally {
-            foreach ($processed as $path) {
-                MaterialImageStorageService::deleteTempProcessedFile($path);
+        if ($syncNow || $processed !== []) {
+            @set_time_limit(120);
+            $result = MaterialImageLinkService::assignError('خطأ غير متوقع أثناء الاستبدال.');
+            try {
+                $result = MaterialImageLinkService::reassign(
+                    $sourceFileName,
+                    $amineSourceGuid !== '' ? $amineSourceGuid : $imageGuid,
+                    $materialGuid !== '' ? $materialGuid : null,
+                    $materialGuids,
+                    $userId,
+                    $processed,
+                    false
+                );
+            } catch (Throwable $exception) {
+                $result = MaterialImageLinkService::assignError(
+                    'خطأ أثناء الاستبدال: ' . $exception->getMessage()
+                );
+            } finally {
+                foreach ($processed as $path) {
+                    MaterialImageStorageService::deleteTempProcessedFile($path);
+                }
             }
+            materialImagesApiJson(array_merge($result, [
+                'sync' => MaterialImageSyncService::stats(),
+            ]));
         }
 
+        $result = MaterialImageAssignJobService::enqueue('reassign', [
+            'source_file_name' => $sourceFileName,
+            'amine_image_guid' => $amineSourceGuid,
+            'image_guid' => $imageGuid,
+            'material_guid' => $materialGuid,
+            'material_guids' => $materialGuids,
+        ], $userId);
         materialImagesApiJson(array_merge($result, [
             'sync' => MaterialImageSyncService::stats(),
         ]));

@@ -443,10 +443,10 @@ const API_URL = '/dashboard/material-images-api.php';
     const linked = Number(payload.linked || 0);
     const failed = Number(payload.failed || 0);
     if (linked <= 0 || failed > 0) return false;
-    if (payload.staging_kept === true) return false;
+    // Trust server ok: Amine link success removes the card even when local copies are still pending repair.
     if (payload.ok === true) return true;
     if (Array.isArray(payload.items) && payload.items.length) {
-      return payload.items.every((row) => row && row.ok === true && row.local_synced !== false);
+      return payload.items.every((row) => row && (row.ok === true || row.amine_linked === true));
     }
     return false;
   }
@@ -454,9 +454,9 @@ const API_URL = '/dashboard/material-images-api.php';
   function assignProgressMessage(materialCount, elapsedSec = 0) {
     const countLabel = materialCount === 1 ? 'مادة واحدة' : `${materialCount} مواد`;
     if (elapsedSec <= 0) {
-      return `جاري الربط وحفظ النسخ على الموقع… قد يستغرق بضع ثوانٍ لكل مادة (${countLabel}).`;
+      return `جاري الربط في الخلفية… (${countLabel}). يمكنك إغلاق الصفحة بأمان.`;
     }
-    return `جاري الربط وحفظ النسخ على الموقع… مضى ${elapsedSec}ث — ${countLabel}. لا تغلق الصفحة.`;
+    return `جاري الربط في الخلفية… مضى ${elapsedSec}ث — ${countLabel}. يمكنك إغلاق الصفحة.`;
   }
 
   function formatAssignFailureDetail(payload) {
@@ -491,13 +491,6 @@ const API_URL = '/dashboard/material-images-api.php';
     if (statusEl) statusEl.textContent = detail;
 
     if (linked > 0 && failed > 0) {
-      if (window.dashboardApp?.showToast) {
-        window.dashboardApp.showToast(detail, 'info');
-      }
-      return 'partial';
-    }
-
-    if (payload?.staging_kept === true && linked > 0) {
       if (window.dashboardApp?.showToast) {
         window.dashboardApp.showToast(detail, 'info');
       }
@@ -811,6 +804,54 @@ const API_URL = '/dashboard/material-images-api.php';
     return fetchJson(API_URL, { method: 'POST', body: form });
   }
 
+  async function waitForAssignJob(jobId, onProgress) {
+    const started = Date.now();
+    const maxMs = 10 * 60 * 1000;
+    while (Date.now() - started < maxMs) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1200));
+      const form = new FormData();
+      form.append('action', 'assign-job-status');
+      form.append('job_id', jobId);
+      const statusPayload = await fetchJson(API_URL, { method: 'POST', body: form });
+      if (typeof onProgress === 'function') {
+        onProgress(statusPayload);
+      }
+      if (!statusPayload?.ok && !statusPayload?.job_id) {
+        throw new Error(statusPayload?.message || 'تعذر متابعة مهمة الربط.');
+      }
+      if (statusPayload.done) {
+        if (statusPayload.result && typeof statusPayload.result === 'object') {
+          return statusPayload.result;
+        }
+        if (statusPayload.status === 'done') {
+          return {
+            ok: true,
+            message: statusPayload.progress_message || 'تم الربط.',
+            linked: 1,
+            failed: 0,
+            items: [],
+          };
+        }
+        throw new Error(statusPayload.error_message || statusPayload.progress_message || 'فشل الربط في الخلفية.');
+      }
+    }
+    throw new Error('انتهت مهلة انتظار الربط في الخلفية.');
+  }
+
+  async function runAssignRequest(action, item, items, card, onProgress) {
+    const queued = await postAssignForm(action, item, items, card);
+    if (queued?.queued && queued?.job_id) {
+      if (typeof onProgress === 'function') {
+        onProgress({
+          progress_message: queued.message || 'بدأ الربط في الخلفية…',
+          progress_pct: 5,
+        });
+      }
+      return waitForAssignJob(String(queued.job_id), onProgress);
+    }
+    return queued;
+  }
+
   function itemStillInUnlinkedList(items, item) {
     const key = cardKey(item);
     const guid = String(item?.amine_image_guid || '').trim();
@@ -893,7 +934,13 @@ const API_URL = '/dashboard/material-images-api.php';
       }
     }, 1000);
     try {
-      const payload = await postAssignForm('assign-materials', item, items, card);
+      const payload = await runAssignRequest('assign-materials', item, items, card, (progress) => {
+        const msg = progress?.progress_message || assignProgressMessage(items.length, elapsed);
+        linkStatus.textContent = msg;
+        const liveStatus = card?.querySelector('.card-status');
+        if (liveStatus) liveStatus.textContent = msg;
+        if (statusEl) statusEl.textContent = msg;
+      });
       const outcome = showAssignOutcome(payload, statusEl, 'تم الربط مع حفظ النسخ على الموقع.');
       if (outcome === 'success') {
         handleCardAfterAssign(card, item, payload);
@@ -947,7 +994,13 @@ const API_URL = '/dashboard/material-images-api.php';
       if (liveStatus) liveStatus.textContent = msg;
     }, 1000);
     try {
-      const payload = await postAssignForm('reassign-materials', item, items, card);
+      const payload = await runAssignRequest('reassign-materials', item, items, card, (progress) => {
+        const msg = progress?.progress_message || assignProgressMessage(items.length, elapsed);
+        linkStatus.textContent = msg;
+        const liveStatus = card?.querySelector('.card-status');
+        if (liveStatus) liveStatus.textContent = msg;
+        if (statusEl) statusEl.textContent = msg;
+      });
       const outcome = showAssignOutcome(payload, statusEl, 'تم الاستبدال مع حفظ النسخ على الموقع.');
       if (outcome === 'success') {
         handleCardAfterAssign(card, item, payload);
@@ -1002,11 +1055,23 @@ const API_URL = '/dashboard/material-images-api.php';
         file_name: item.file_name,
         material_guid: item.linked_material_guid,
       });
-      if (statusEl) statusEl.textContent = payload.message || '';
-      linkStatus.textContent = payload.message || '';
-      if (payload.ok) handleCardAfterDelete(card, item);
+      const message = payload.message || '';
+      if (statusEl) statusEl.textContent = message;
+      linkStatus.textContent = message;
+      if (payload.ok) {
+        handleCardAfterDelete(card, item);
+        if (window.dashboardApp?.showToast) {
+          window.dashboardApp.showToast(message || 'تم حذف الصورة.', 'success');
+        }
+      } else if (window.dashboardApp?.showToast) {
+        window.dashboardApp.showToast(message || 'فشل حذف الصورة.', 'error');
+      }
     } catch {
-      if (statusEl) statusEl.textContent = 'تعذر حذف الصورة.';
+      const message = 'تعذر حذف الصورة.';
+      if (statusEl) statusEl.textContent = message;
+      if (window.dashboardApp?.showToast) {
+        window.dashboardApp.showToast(message, 'error');
+      }
     } finally {
       button.disabled = false;
     }
