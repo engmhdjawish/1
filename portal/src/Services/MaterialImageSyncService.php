@@ -131,6 +131,20 @@ final class MaterialImageSyncService
 
     public static function findQueuedFileNameByHash(string $sha256): ?string
     {
+        $reusable = self::findReusableStagingByHash($sha256);
+
+        return $reusable['file_name'] ?? null;
+    }
+
+    /**
+     * Same-bytes upload is reusable only while it is still an available staging image:
+     * in-flight (pending/syncing) or synced+unlinked on Amine. After assign/delete the
+     * user must be able to upload the same photo again and see it under «غير المرتبطة».
+     *
+     * @return array{file_name: string, sync_status: string, amine_image_guid: string}|null
+     */
+    public static function findReusableStagingByHash(string $sha256): ?array
+    {
         self::ensureTable();
         $sha256 = strtolower(trim($sha256));
         if ($sha256 === '') {
@@ -138,7 +152,11 @@ final class MaterialImageSyncService
         }
 
         $stmt = Database::pdo()->prepare(
-            "SELECT file_name
+            "SELECT
+                file_name,
+                sync_status::text AS sync_status,
+                amine_image_guid::text AS amine_image_guid,
+                local_file_path
              FROM material_image_sync_queue
              WHERE local_sha256 = :sha256
                AND sync_status IN ('pending', 'syncing', 'synced')
@@ -149,12 +167,76 @@ final class MaterialImageSyncService
                     ELSE 2
                 END,
                 updated_at DESC
-             LIMIT 1"
+             LIMIT 8"
         );
         $stmt->execute(['sha256' => $sha256]);
-        $fileName = $stmt->fetchColumn();
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        return is_string($fileName) && $fileName !== '' ? $fileName : null;
+        foreach ($rows as $row) {
+            $fileName = trim((string) ($row['file_name'] ?? ''));
+            if ($fileName === '') {
+                continue;
+            }
+
+            $localPath = trim((string) ($row['local_file_path'] ?? ''));
+            if ($localPath === '' || !is_file($localPath)) {
+                $resolved = MaterialImageStorageService::resolveLocalPath($fileName, false);
+                if ($resolved === null || !is_file($resolved)) {
+                    continue;
+                }
+            }
+
+            $status = (string) ($row['sync_status'] ?? '');
+            if (in_array($status, ['pending', 'syncing'], true)) {
+                return [
+                    'file_name' => $fileName,
+                    'sync_status' => $status,
+                    'amine_image_guid' => trim((string) ($row['amine_image_guid'] ?? '')),
+                ];
+            }
+
+            $guid = trim((string) ($row['amine_image_guid'] ?? ''));
+            if ($guid === '') {
+                continue;
+            }
+
+            if (self::amineImageIsUnlinkedStaging($guid)) {
+                return [
+                    'file_name' => $fileName,
+                    'sync_status' => $status,
+                    'amine_image_guid' => $guid,
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    private static function amineImageIsUnlinkedStaging(string $imageGuid): bool
+    {
+        $imageGuid = trim($imageGuid);
+        if ($imageGuid === '') {
+            return false;
+        }
+
+        try {
+            $response = ApiClient::get('/api/material-images/' . rawurlencode($imageGuid));
+        } catch (Throwable) {
+            return false;
+        }
+
+        if (!($response['ok'] ?? false) || !is_array($response['data'] ?? null)) {
+            return false;
+        }
+
+        $data = $response['data'];
+        $materialGuid = trim((string) (
+            $data['materialGuid']
+            ?? $data['MaterialGuid']
+            ?? ''
+        ));
+
+        return $materialGuid === '' || $materialGuid === '00000000-0000-0000-0000-000000000000';
     }
 
     /** @return array{pending: int, syncing: int, synced: int, failed: int, total: int} */
