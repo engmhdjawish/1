@@ -525,6 +525,8 @@ public sealed class MaterialImagesController(
                 Path.GetFileName(image.Name ?? string.Empty)));
         }
 
+        var stagingDeleted = false;
+        var stagingStillLinked = false;
         if (responses.Count == orderedMaterials.Count)
         {
             for (var index = 0; index < orderedMaterials.Count; index++)
@@ -546,10 +548,15 @@ public sealed class MaterialImagesController(
                     cancellationToken);
             }
 
-            await TryDeleteStagingSourceAfterAssignAsync(sourceImageGuid, cancellationToken);
+            (stagingDeleted, stagingStillLinked) =
+                await TryDeleteStagingSourceAfterAssignAsync(sourceImageGuid, cancellationToken);
         }
 
-        return Ok(new MaterialImageAssignResponse(sourceImageGuid, responses));
+        return Ok(new MaterialImageAssignResponse(
+            sourceImageGuid,
+            responses,
+            stagingDeleted,
+            stagingStillLinked));
     }
 
     [HttpGet("{id:guid}")]
@@ -829,6 +836,16 @@ public sealed class MaterialImagesController(
         return await DeleteImageRecordAsync(image, cancellationToken);
     }
 
+    /// <summary>
+    /// POST fallback for hosts/proxies that block HTTP DELETE (IIS WebDAV → 405).
+    /// </summary>
+    [HttpPost("by-file/delete")]
+    [RequirePermission("materials.update")]
+    public Task<IActionResult> DeleteImageByFileNamePost(
+        [FromQuery] string fileName,
+        CancellationToken cancellationToken) =>
+        DeleteImageByFileName(fileName, cancellationToken);
+
     [HttpDelete("{id:guid}")]
     [RequirePermission("materials.update")]
     public async Task<IActionResult> DeleteImage(Guid id, CancellationToken cancellationToken)
@@ -842,6 +859,14 @@ public sealed class MaterialImagesController(
 
         return await DeleteImageRecordAsync(image, cancellationToken);
     }
+
+    /// <summary>
+    /// POST fallback for hosts/proxies that block HTTP DELETE (IIS WebDAV → 405).
+    /// </summary>
+    [HttpPost("{id:guid}/delete")]
+    [RequirePermission("materials.update")]
+    public Task<IActionResult> DeleteImagePost(Guid id, CancellationToken cancellationToken) =>
+        DeleteImage(id, cancellationToken);
 
     private async Task<IActionResult> DeleteImageRecordAsync(
         MaterialImageRecord image,
@@ -1034,7 +1059,8 @@ public sealed class MaterialImagesController(
         return suffix.Length > 0 && suffix.All(char.IsDigit);
     }
 
-    private async Task TryDeleteStagingSourceAfterAssignAsync(
+    /// <returns>(deleted, stillLinked) — deleted means the staging bm000 row is gone.</returns>
+    private async Task<(bool Deleted, bool StillLinked)> TryDeleteStagingSourceAfterAssignAsync(
         Guid sourceImageGuid,
         CancellationToken cancellationToken)
     {
@@ -1043,14 +1069,14 @@ public sealed class MaterialImagesController(
             .AnyAsync(material => material.PictureGuid == sourceImageGuid, cancellationToken);
         if (stillLinked)
         {
-            return;
+            return (false, true);
         }
 
         var staging = await mainDbContext.MaterialImages
             .SingleOrDefaultAsync(image => image.Guid == sourceImageGuid, cancellationToken);
         if (staging is null)
         {
-            return;
+            return (true, false);
         }
 
         var imageName = staging.Name;
@@ -1068,16 +1094,24 @@ public sealed class MaterialImagesController(
                 sourceImageGuid);
         }
 
-        var settings = await imageSettingsService.GetAsync(cancellationToken);
-        var storedFileName = ExtractFileName(imageName);
-        if (await ImageFileIsReferencedAsync(storedFileName, stagingGuid, cancellationToken))
+        stillExists = await mainDbContext.MaterialImages
+            .AsNoTracking()
+            .AnyAsync(item => item.Guid == sourceImageGuid, cancellationToken);
+        if (stillExists)
         {
-            return;
+            return (false, false);
         }
 
-        var imagePath = ResolveExistingImagePath(imageName, settings.ImagesDirectory)
-            ?? ResolveImagePath(imageName, settings.ImagesDirectory);
-        imageStorageService.DeleteFile(imagePath);
+        var settings = await imageSettingsService.GetAsync(cancellationToken);
+        var storedFileName = ExtractFileName(imageName);
+        if (!await ImageFileIsReferencedAsync(storedFileName, stagingGuid, cancellationToken))
+        {
+            var imagePath = ResolveExistingImagePath(imageName, settings.ImagesDirectory)
+                ?? ResolveImagePath(imageName, settings.ImagesDirectory);
+            imageStorageService.DeleteFile(imagePath);
+        }
+
+        return (true, false);
     }
 
     [HttpGet("/api/materials/{materialGuid:guid}/images")]

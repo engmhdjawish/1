@@ -257,6 +257,7 @@ final class MaterialImageBackgroundWorkerService
 
         MaterialImageStorageService::ensureSettings();
         MaterialImageSyncService::ensureTable();
+        MaterialImageAssignJobService::ensureTable();
 
         $syncAttempts = 0;
         $syncSuccesses = 0;
@@ -264,6 +265,13 @@ final class MaterialImageBackgroundWorkerService
         $messages = [];
 
         try {
+            $assignPending = MaterialImageAssignJobService::countQueuedOrRunning();
+            if ($assignPending > 0) {
+                MaterialImageAssignJobService::spawnWorker(false);
+                $messages[] = 'مهام ربط صور قيد الخلفية: ' . $assignPending;
+                $log('assign jobs pending: ' . $assignPending);
+            }
+
             MaterialImageSyncService::recoverStaleSyncing();
             MaterialImageSyncService::recoverSyncedWithoutGuid();
 

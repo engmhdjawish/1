@@ -9,4 +9,6 @@ public sealed record MaterialImageAssignItemResponse(
 
 public sealed record MaterialImageAssignResponse(
     Guid SourceImageGuid,
-    IReadOnlyList<MaterialImageAssignItemResponse> Items);
+    IReadOnlyList<MaterialImageAssignItemResponse> Items,
+    bool StagingDeleted = false,
+    bool StagingStillLinked = false);

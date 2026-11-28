@@ -494,6 +494,11 @@ final class MaterialImageLinkService
      */
     private static function attemptAmineDeleteByGuid(string $imageGuid): array
     {
+        $imageGuid = trim($imageGuid);
+        if ($imageGuid === '') {
+            return ['ok' => false, 'message' => 'معرف الصورة مطلوب.', 'status' => 0];
+        }
+
         try {
             $response = ApiClient::delete('/api/material-images/' . rawurlencode($imageGuid));
         } catch (Throwable $exception) {
@@ -503,6 +508,23 @@ final class MaterialImageLinkService
         $status = (int) ($response['status'] ?? 0);
         if (($response['ok'] ?? false) || $status === 204) {
             return ['ok' => true, 'message' => '', 'status' => $status];
+        }
+
+        // IIS WebDAV / proxies often reject DELETE with 405 — fall back to POST.
+        if (in_array($status, [405, 501], true)) {
+            try {
+                $response = ApiClient::postJson(
+                    '/api/material-images/' . rawurlencode($imageGuid) . '/delete',
+                    []
+                );
+            } catch (Throwable $exception) {
+                return ['ok' => false, 'message' => $exception->getMessage(), 'status' => 0];
+            }
+
+            $status = (int) ($response['status'] ?? 0);
+            if (($response['ok'] ?? false) || $status === 204) {
+                return ['ok' => true, 'message' => '', 'status' => $status];
+            }
         }
 
         $message = (string) ($response['error'] ?? ($response['data']['message'] ?? 'فشل طلب الحذف.'));
@@ -894,26 +916,76 @@ final class MaterialImageLinkService
     }
 
     /**
-     * @param array{ok: bool, message: string, linked: int, failed: int, items: list<array<string, mixed>>} $result
-     * @return array{ok: bool, message: string, linked: int, failed: int, items: list<array<string, mixed>>, staging_kept?: bool}
+     * @param array{ok: bool, message: string, linked: int, failed: int, items: list<array<string, mixed>>, staging_deleted?: bool, staging_still_linked?: bool} $result
+     * @return array{ok: bool, message: string, linked: int, failed: int, items: list<array<string, mixed>>, staging_kept?: bool, local_pending?: int}
      */
     private static function finalizeAssignResult(array $result, string $sourceFileName, string $amineSourceGuid): array
     {
         $linked = (int) ($result['linked'] ?? 0);
         $failed = (int) ($result['failed'] ?? 0);
-        $canCleanupStaging = $linked > 0 && $failed === 0;
+        $localPending = (int) ($result['local_pending'] ?? 0);
+        $amineSourceGuid = trim($amineSourceGuid);
 
-        if ($canCleanupStaging) {
+        if ($localPending === 0) {
             foreach ($result['items'] ?? [] as $item) {
-                if (!is_array($item) || !($item['ok'] ?? false)) {
+                if (!is_array($item)) {
                     continue;
                 }
-                if (empty($item['local_synced'])) {
-                    $canCleanupStaging = false;
-                    break;
+                if (!empty($item['amine_linked']) && empty($item['local_synced'])) {
+                    $localPending++;
                 }
             }
+            if ($localPending > 0) {
+                $result['local_pending'] = $localPending;
+            }
         }
+
+        $stagingDeletedOnAmine = !empty($result['staging_deleted']);
+        $stagingStillLinked = !empty($result['staging_still_linked']);
+        if (!$stagingDeletedOnAmine && !$stagingStillLinked && $amineSourceGuid !== '') {
+            // assign-to-materials deletes unlinked staging on Amine; detect that even if the flag is absent.
+            $stagingDeletedOnAmine = !self::imageGuidExistsOnAmine($amineSourceGuid);
+        }
+
+        $allAmineLinked = $linked > 0 && $failed === 0;
+        if (!$allAmineLinked && $linked > 0) {
+            $amineLinkedCount = 0;
+            $hardFailures = 0;
+            foreach ($result['items'] ?? [] as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                if (!empty($item['amine_linked']) || (!empty($item['ok']) && !empty($item['image_guid']))) {
+                    $amineLinkedCount++;
+                } elseif (!($item['ok'] ?? false)) {
+                    $hardFailures++;
+                }
+            }
+            if ($amineLinkedCount > 0 && $hardFailures === 0) {
+                $allAmineLinked = true;
+                $result['ok'] = true;
+                $result['failed'] = 0;
+                $failed = 0;
+            }
+        }
+
+        // Amine already retired the staging source — always purge portal copies of that dead GUID.
+        if ($stagingDeletedOnAmine && $amineSourceGuid !== '') {
+            self::purgePortalStagingOnly($sourceFileName, $amineSourceGuid);
+            self::keepOnlyDisplayCopies($result);
+            $result['staging_kept'] = false;
+            if ($localPending > 0) {
+                $message = trim((string) ($result['message'] ?? ''));
+                $note = 'النسخ المحلية الناقصة تُكمَّل تلقائياً في الخلفية.';
+                if ($message === '' || !str_contains($message, 'الخلفية')) {
+                    $result['message'] = trim($message . ' ' . $note);
+                }
+            }
+
+            return $result;
+        }
+
+        $canCleanupStaging = $allAmineLinked && $localPending === 0 && !$stagingStillLinked;
 
         if ($canCleanupStaging) {
             self::cleanupStagingSourceAfterAssign($sourceFileName, $amineSourceGuid);
@@ -925,7 +997,11 @@ final class MaterialImageLinkService
 
         if ($linked > 0 || $failed > 0) {
             $result['staging_kept'] = true;
-            $keepNote = 'أُبقي الملف المرحلي على الموقع والأمين لأنه لم تكتمل كل النسخ المحلية.';
+            if ($stagingStillLinked) {
+                $keepNote = 'أُبقي الملف المرحلي لأنه ما زال مرتبطاً بمادة أخرى.';
+            } else {
+                $keepNote = 'أُبقي الملف المرحلي على الموقع والأمين لأنه لم تكتمل كل النسخ المحلية.';
+            }
             $message = trim((string) ($result['message'] ?? ''));
             if ($message === '' || !str_contains($message, 'المرحلي')) {
                 $result['message'] = trim($message . ' ' . $keepNote);
@@ -933,6 +1009,17 @@ final class MaterialImageLinkService
         }
 
         return $result;
+    }
+
+    private static function purgePortalStagingOnly(string $sourceFileName, string $amineSourceGuid): void
+    {
+        $sourceFileName = basename(str_replace('\\', '/', trim($sourceFileName)));
+        $amineSourceGuid = trim($amineSourceGuid);
+
+        MaterialImageSyncService::purgeImageRecords($amineSourceGuid, $sourceFileName);
+        if ($sourceFileName !== '') {
+            MaterialImageStorageService::deleteLocalFile($sourceFileName);
+        }
     }
 
     private static function cleanupStagingSourceAfterAssign(string $sourceFileName, string $amineSourceGuid): void
@@ -944,10 +1031,7 @@ final class MaterialImageLinkService
             self::deleteOnAmine($amineSourceGuid, $sourceFileName);
         }
 
-        MaterialImageSyncService::purgeImageRecords($amineSourceGuid, $sourceFileName);
-        if ($sourceFileName !== '') {
-            MaterialImageStorageService::deleteLocalFile($sourceFileName);
-        }
+        self::purgePortalStagingOnly($sourceFileName, $amineSourceGuid);
     }
 
     /**
@@ -1057,8 +1141,18 @@ final class MaterialImageLinkService
             return self::assignError('لم يُرجع API الأمين أي نتائج ربط للصورة «' . $sourceFileName . '».');
         }
 
+        $stagingDeleted = filter_var(
+            $data['stagingDeleted'] ?? $data['StagingDeleted'] ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
+        $stagingStillLinked = filter_var(
+            $data['stagingStillLinked'] ?? $data['StagingStillLinked'] ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
+
         $linked = 0;
         $failed = 0;
+        $localPending = 0;
         $results = [];
 
         foreach ($items as $item) {
@@ -1093,18 +1187,24 @@ final class MaterialImageLinkService
             );
 
             if (!($localCopy['ok'] ?? false)) {
-                $failed++;
+                // Amine already linked — do not count as hard failure (avoids keeping a dead staging GUID).
+                $linked++;
+                $localPending++;
                 $results[] = [
                     'material_guid' => $materialGuid,
                     'material_name' => $materialName,
                     'material_code' => $materialCode,
                     'image_guid' => $imageGuid,
                     'file_name' => $storedFileName,
-                    'ok' => false,
+                    'ok' => true,
                     'local_synced' => false,
                     'amine_linked' => true,
-                    'message' => (string) ($localCopy['message'] ?? 'تم الربط على الأمين لكن تعذر حفظ النسخة على الموقع.'),
+                    'message' => (string) ($localCopy['message'] ?? 'تم الربط على الأمين — تُكمَّل نسخة الموقع في الخلفية.'),
                 ];
+                self::purgeReplacedMaterialImage(
+                    (string) ($previousPictureGuids[$materialGuid] ?? ''),
+                    $imageGuid
+                );
                 continue;
             }
 
@@ -1124,14 +1224,17 @@ final class MaterialImageLinkService
                 'extra_file_name' => (string) ($localCopy['extra_file_name'] ?? ''),
                 'ok' => true,
                 'local_synced' => true,
+                'amine_linked' => true,
                 'message' => 'تم الربط وحفظ النسخة على الموقع.',
             ];
         }
 
         $ok = $linked > 0 && $failed === 0;
-        if ($linked > 0 && $failed > 0) {
-            $message = 'رُبطت ' . $linked . ' مادة محلياً وفشلت ' . $failed
-                . ' (على الأمين قد تكون رُبطت لكن بلا نسخة موقع). الملف المرحلي باقٍ.';
+        if ($ok && $localPending > 0) {
+            $message = 'تم ربط ' . $linked . ' مادة على الأمين من «' . $sourceFileName . '».'
+                . ' تُكمَّل ' . $localPending . ' نسخة محلية تلقائياً في الخلفية.';
+        } elseif ($linked > 0 && $failed > 0) {
+            $message = 'رُبطت ' . $linked . ' مادة وفشلت ' . $failed . '.';
         } elseif ($linked > 0) {
             $message = 'تم ربط ' . $linked . ' مادة من الصورة «' . $sourceFileName . '» مع حفظ النسخ على الموقع.';
         } else {
@@ -1143,6 +1246,9 @@ final class MaterialImageLinkService
             'message' => $message,
             'linked' => $linked,
             'failed' => $failed,
+            'local_pending' => $localPending,
+            'staging_deleted' => $stagingDeleted,
+            'staging_still_linked' => $stagingStillLinked,
             'items' => $results,
         ];
     }
