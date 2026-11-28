@@ -13,6 +13,8 @@ appsettings.Local.json
 .env
 deploy/deploy.env
 deploy/output/
+store-lite/config.php
+
 uploads/
 amine-api-token.json
 portal/storage/cache/pwa-build.json

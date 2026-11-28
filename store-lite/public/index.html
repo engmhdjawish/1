@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>متجر محلي — Lite</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <strong id="siteName">متجر محلي</strong>
+        <span>شبكة محلية · بيانات حية من الأمين · بدون إرسال طلب</span>
+      </div>
+      <div class="top-actions">
+        <span class="badge">Lite</span>
+        <button type="button" class="cart-btn" id="cartBtn">
+          السلة<span class="cart-count" id="cartCount">0</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="status" class="status" hidden></div>
+    <div id="error" class="error" hidden></div>
+
+    <div class="layout">
+      <aside class="panel filters">
+        <h2>بحث وفلاتر</h2>
+        <div class="field">
+          <label for="keyword">بحث</label>
+          <input id="keyword" type="search" placeholder="اسم، باركود، كود…" />
+        </div>
+        <div class="field">
+          <label for="sort">ترتيب</label>
+          <select id="sort">
+            <option value="number:asc">رقم المادة ↑</option>
+            <option value="number:desc">رقم المادة ↓</option>
+            <option value="name:asc">الاسم ↑</option>
+            <option value="name:desc">الاسم ↓</option>
+            <option value="unitSalePriceSyp:asc">السعر ↑</option>
+            <option value="unitSalePriceSyp:desc">السعر ↓</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>
+            <input id="availableOnly" type="checkbox" checked />
+            المتوفر فقط
+          </label>
+        </div>
+        <div id="facets"></div>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+          <button type="button" class="primary" id="searchBtn">تطبيق</button>
+          <button type="button" class="ghost" id="resetBtn">إعادة ضبط</button>
+        </div>
+      </aside>
+
+      <section class="panel">
+        <div class="results-head">
+          <div>
+            <h2>المواد</h2>
+            <p id="summary">—</p>
+          </div>
+        </div>
+        <div class="grid" id="grid"></div>
+        <div class="pager" id="pager"></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="drawer-backdrop" id="backdrop"></div>
+  <aside class="drawer" id="drawer" aria-label="السلة">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.75rem">
+      <h2 style="margin:0">السلة المحلية</h2>
+      <button type="button" class="ghost" id="closeCart">إغلاق</button>
+    </div>
+    <div class="note">للمراجعة داخل المتجر فقط — لا يمكن إرسال الطلب من هذه النسخة.</div>
+    <div class="drawer-list" id="cartList"></div>
+    <div class="drawer-footer">
+      <div><strong>الإجمالي:</strong> <span id="cartTotal">0 ل.س</span></div>
+      <button type="button" class="ghost" id="clearCart">تفريغ السلة</button>
+      <button type="button" class="primary" disabled title="غير متاح في Lite">إرسال الطلب (غير متاح)</button>
+    </div>
+  </aside>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
