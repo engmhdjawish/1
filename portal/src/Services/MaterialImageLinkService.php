@@ -227,13 +227,13 @@ final class MaterialImageLinkService
     {
         $imageGuid = trim($imageGuid);
         $fileName = basename(str_replace('\\', '/', trim($fileName)));
+        $resolvedGuid = self::resolveAmineImageGuidForDelete($imageGuid, $fileName);
 
-        $imageGuid = self::resolveAmineImageGuidForDelete($imageGuid, $fileName);
-        if ($imageGuid === '') {
-            return ['ok' => false, 'message' => 'تعذر تحديد معرف الصورة (GUID) في bm000.'];
+        if ($resolvedGuid === '' && $fileName === '') {
+            return ['ok' => false, 'message' => 'تعذر تحديد معرف الصورة (GUID) أو اسم الملف.'];
         }
 
-        $amineDelete = self::deleteOnAmine($imageGuid, $fileName);
+        $amineDelete = self::deleteOnAmine($resolvedGuid, $fileName);
         if (!($amineDelete['ok'] ?? false)) {
             return [
                 'ok' => false,
@@ -241,7 +241,11 @@ final class MaterialImageLinkService
             ];
         }
 
-        MaterialImageSyncService::purgeImageRecords($imageGuid, $fileName);
+        $purgeGuid = trim((string) ($amineDelete['image_guid'] ?? $resolvedGuid));
+        MaterialImageSyncService::purgeImageRecords($purgeGuid, $fileName);
+        if ($imageGuid !== '' && strcasecmp($imageGuid, $purgeGuid) !== 0) {
+            MaterialImageSyncService::purgeImageRecords($imageGuid, '');
+        }
 
         return [
             'ok' => true,
@@ -445,18 +449,54 @@ final class MaterialImageLinkService
     private static function deleteOnAmine(string $imageGuid, string $fileName): array
     {
         $imageGuid = trim($imageGuid);
-        if ($imageGuid === '') {
-            return ['ok' => false, 'message' => 'معرف الصورة (GUID) مطلوب.'];
+        $fileName = basename(str_replace('\\', '/', trim($fileName)));
+        if ($imageGuid === '' && $fileName === '') {
+            return ['ok' => false, 'message' => 'معرف الصورة (GUID) أو اسم الملف مطلوب.'];
         }
 
-        $result = self::attemptAmineDeleteByGuid($imageGuid);
-        if (($result['ok'] ?? false) || self::isAmineDeleteAlreadyApplied($result, $imageGuid, $fileName)) {
-            return ['ok' => true, 'message' => '', 'image_guid' => $imageGuid];
+        $guidsTried = [];
+        $lastResult = ['ok' => false, 'message' => 'فشل حذف الصورة من bm000.', 'status' => 0];
+
+        if ($imageGuid !== '') {
+            $guidsTried[$imageGuid] = true;
+            $lastResult = self::attemptAmineDeleteByGuid($imageGuid);
+            if (($lastResult['ok'] ?? false) || self::isAmineDeleteAlreadyApplied($lastResult, $imageGuid, $fileName)) {
+                return ['ok' => true, 'message' => '', 'image_guid' => $imageGuid];
+            }
+        }
+
+        // IIS may answer DELETE with 404 (not only 405) while the row still exists — try POST + by-file.
+        $altGuid = '';
+        if ($fileName !== '' && !str_contains($fileName, '..')) {
+            $altGuid = self::lookupAmineImageGuidByFileName($fileName);
+            if ($altGuid !== '' && !isset($guidsTried[$altGuid])) {
+                $guidsTried[$altGuid] = true;
+                $lastResult = self::attemptAmineDeleteByGuid($altGuid);
+                if (($lastResult['ok'] ?? false) || self::isAmineDeleteAlreadyApplied($lastResult, $altGuid, $fileName)) {
+                    return ['ok' => true, 'message' => '', 'image_guid' => $altGuid];
+                }
+            }
+
+            $byFile = self::attemptAmineDeleteByFileName($fileName);
+            if (($byFile['ok'] ?? false) || self::isAmineDeleteAlreadyApplied($byFile, $altGuid !== '' ? $altGuid : $imageGuid, $fileName)) {
+                return ['ok' => true, 'message' => '', 'image_guid' => $altGuid !== '' ? $altGuid : $imageGuid];
+            }
+            if ((int) ($byFile['status'] ?? 0) > 0) {
+                $lastResult = $byFile;
+            }
+        }
+
+        // Image already gone from Amine (stale portal card / deleted staging) — treat as success.
+        $effectiveGuid = $altGuid !== '' ? $altGuid : $imageGuid;
+        if ($effectiveGuid === '' || !self::imageGuidExistsOnAmine($effectiveGuid)) {
+            if ($fileName === '' || self::lookupAmineImageGuidByFileName($fileName) === '') {
+                return ['ok' => true, 'message' => '', 'image_guid' => $effectiveGuid];
+            }
         }
 
         return [
             'ok' => false,
-            'message' => (string) ($result['message'] ?? 'فشل حذف الصورة من bm000 بالمعرف.'),
+            'message' => (string) ($lastResult['message'] ?? 'فشل حذف الصورة من bm000 بالمعرف.'),
         ];
     }
 
@@ -465,16 +505,14 @@ final class MaterialImageLinkService
      */
     private static function isAmineDeleteAlreadyApplied(array $result, string $imageGuid, string $fileName): bool
     {
-        if ((int) ($result['status'] ?? 0) !== 404) {
+        $status = (int) ($result['status'] ?? 0);
+        // 404 on DELETE often means "row gone"; also accept after POST fallback failed the same way.
+        if ($status !== 404) {
             return false;
         }
 
         $imageGuid = trim($imageGuid);
-        if ($imageGuid === '') {
-            return false;
-        }
-
-        if (self::imageGuidExistsOnAmine($imageGuid)) {
+        if ($imageGuid !== '' && self::imageGuidExistsOnAmine($imageGuid)) {
             return false;
         }
 
@@ -505,13 +543,13 @@ final class MaterialImageLinkService
             return ['ok' => false, 'message' => $exception->getMessage(), 'status' => 0];
         }
 
-        $status = (int) ($response['status'] ?? 0);
-        if (($response['ok'] ?? false) || $status === 204) {
-            return ['ok' => true, 'message' => '', 'status' => $status];
+        $parsed = self::parseAmineDeleteResponse($response);
+        if ($parsed['ok']) {
+            return $parsed;
         }
 
-        // IIS WebDAV / proxies often reject DELETE with 405 — fall back to POST.
-        if (in_array($status, [405, 501], true)) {
+        // IIS WebDAV / requestFiltering often break DELETE as 405 — and sometimes as 404.
+        if (in_array((int) ($parsed['status'] ?? 0), [404, 405, 501], true)) {
             try {
                 $response = ApiClient::postJson(
                     '/api/material-images/' . rawurlencode($imageGuid) . '/delete',
@@ -521,13 +559,74 @@ final class MaterialImageLinkService
                 return ['ok' => false, 'message' => $exception->getMessage(), 'status' => 0];
             }
 
-            $status = (int) ($response['status'] ?? 0);
-            if (($response['ok'] ?? false) || $status === 204) {
-                return ['ok' => true, 'message' => '', 'status' => $status];
+            $postParsed = self::parseAmineDeleteResponse($response);
+            if ($postParsed['ok']) {
+                return $postParsed;
             }
+
+            // Prefer POST status/message when DELETE was blocked.
+            return $postParsed;
         }
 
-        $message = (string) ($response['error'] ?? ($response['data']['message'] ?? 'فشل طلب الحذف.'));
+        return $parsed;
+    }
+
+    /**
+     * @return array{ok: bool, message: string, status?: int}
+     */
+    private static function attemptAmineDeleteByFileName(string $fileName): array
+    {
+        $fileName = basename(str_replace('\\', '/', trim($fileName)));
+        if ($fileName === '' || str_contains($fileName, '..')) {
+            return ['ok' => false, 'message' => 'اسم الملف غير صالح.', 'status' => 0];
+        }
+
+        $query = ['fileName' => $fileName];
+        try {
+            $response = ApiClient::delete('/api/material-images/by-file?' . ApiClient::buildQueryString($query));
+        } catch (Throwable $exception) {
+            $response = ['ok' => false, 'status' => 0, 'error' => $exception->getMessage()];
+        }
+
+        $parsed = self::parseAmineDeleteResponse($response);
+        if ($parsed['ok']) {
+            return $parsed;
+        }
+
+        if (in_array((int) ($parsed['status'] ?? 0), [404, 405, 501], true)) {
+            try {
+                $response = ApiClient::postJson(
+                    '/api/material-images/by-file/delete?' . ApiClient::buildQueryString($query),
+                    []
+                );
+            } catch (Throwable $exception) {
+                return ['ok' => false, 'message' => $exception->getMessage(), 'status' => 0];
+            }
+
+            return self::parseAmineDeleteResponse($response);
+        }
+
+        return $parsed;
+    }
+
+    /**
+     * @param array{ok?: bool, status?: int, error?: string, data?: mixed} $response
+     * @return array{ok: bool, message: string, status: int}
+     */
+    private static function parseAmineDeleteResponse(array $response): array
+    {
+        $status = (int) ($response['status'] ?? 0);
+        if (($response['ok'] ?? false) || $status === 204) {
+            return ['ok' => true, 'message' => '', 'status' => $status];
+        }
+
+        $message = (string) ($response['error'] ?? '');
+        if ($message === '' && is_array($response['data'] ?? null)) {
+            $message = (string) ($response['data']['message'] ?? $response['data']['Message'] ?? '');
+        }
+        if ($message === '') {
+            $message = 'فشل طلب الحذف.';
+        }
         if ($status > 0) {
             $message = '[' . $status . '] ' . $message;
         }

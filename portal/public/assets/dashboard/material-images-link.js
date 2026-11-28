@@ -1055,11 +1055,23 @@ const API_URL = '/dashboard/material-images-api.php';
         file_name: item.file_name,
         material_guid: item.linked_material_guid,
       });
-      if (statusEl) statusEl.textContent = payload.message || '';
-      linkStatus.textContent = payload.message || '';
-      if (payload.ok) handleCardAfterDelete(card, item);
+      const message = payload.message || '';
+      if (statusEl) statusEl.textContent = message;
+      linkStatus.textContent = message;
+      if (payload.ok) {
+        handleCardAfterDelete(card, item);
+        if (window.dashboardApp?.showToast) {
+          window.dashboardApp.showToast(message || 'تم حذف الصورة.', 'success');
+        }
+      } else if (window.dashboardApp?.showToast) {
+        window.dashboardApp.showToast(message || 'فشل حذف الصورة.', 'error');
+      }
     } catch {
-      if (statusEl) statusEl.textContent = 'تعذر حذف الصورة.';
+      const message = 'تعذر حذف الصورة.';
+      if (statusEl) statusEl.textContent = message;
+      if (window.dashboardApp?.showToast) {
+        window.dashboardApp.showToast(message, 'error');
+      }
     } finally {
       button.disabled = false;
     }
