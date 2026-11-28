@@ -13,7 +13,6 @@ final class EnvConfigService
         'PORTAL_DB_USER',
         'PORTAL_DB_PASSWORD',
         'AMINE_API_BASE_URL',
-        'AMINE_API_BASE_URL_LAN',
         'AMINE_API_USERNAME',
         'AMINE_API_PASSWORD',
     ];
@@ -56,11 +55,6 @@ final class EnvConfigService
             if ($value === '' && str_ends_with($key, '_PASSWORD')) {
                 continue;
             }
-            // LAN URL is optional — empty clears the failover route.
-            if ($value === '' && $key === 'AMINE_API_BASE_URL_LAN') {
-                $next[$key] = '';
-                continue;
-            }
             if ($value === '' && !str_ends_with($key, '_PASSWORD')) {
                 return ['ok' => false, 'message' => 'الحقل ' . $key . ' مطلوب.'];
             }
@@ -69,9 +63,6 @@ final class EnvConfigService
 
         if ($next['AMINE_API_BASE_URL'] !== '') {
             $next['AMINE_API_BASE_URL'] = rtrim($next['AMINE_API_BASE_URL'], '/');
-        }
-        if (($next['AMINE_API_BASE_URL_LAN'] ?? '') !== '') {
-            $next['AMINE_API_BASE_URL_LAN'] = rtrim($next['AMINE_API_BASE_URL_LAN'], '/');
         }
 
         $lines = file($path, FILE_IGNORE_NEW_LINES);
@@ -90,6 +81,10 @@ final class EnvConfigService
 
             [$rawKey] = explode('=', $line, 2);
             $key = trim($rawKey);
+            // Drop abandoned LAN failover key if present from earlier deploys.
+            if ($key === 'AMINE_API_BASE_URL_LAN') {
+                continue;
+            }
             if (!in_array($key, self::MANAGED_KEYS, true)) {
                 $output[] = rtrim($line, "\r");
                 continue;
@@ -129,12 +124,7 @@ final class EnvConfigService
 
         self::applyRuntime($next);
 
-        if (
-            ($updates['AMINE_API_PASSWORD'] ?? '') !== ''
-            || ($updates['AMINE_API_USERNAME'] ?? null) !== null
-            || ($updates['AMINE_API_BASE_URL'] ?? null) !== null
-            || array_key_exists('AMINE_API_BASE_URL_LAN', $updates)
-        ) {
+        if (($updates['AMINE_API_PASSWORD'] ?? '') !== '' || ($updates['AMINE_API_USERNAME'] ?? null) !== null || ($updates['AMINE_API_BASE_URL'] ?? null) !== null) {
             ApiClient::invalidateToken();
         }
 

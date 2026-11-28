@@ -213,7 +213,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $updates = [
                 'AMINE_API_BASE_URL' => trim((string) ($_POST['amine_api_base_url'] ?? '')),
-                'AMINE_API_BASE_URL_LAN' => trim((string) ($_POST['amine_api_base_url_lan'] ?? '')),
                 'AMINE_API_USERNAME' => trim((string) ($_POST['amine_api_username'] ?? '')),
                 'PORTAL_DB_HOST' => trim((string) ($_POST['portal_db_host'] ?? '')),
                 'PORTAL_DB_PORT' => trim((string) ($_POST['portal_db_port'] ?? '')),

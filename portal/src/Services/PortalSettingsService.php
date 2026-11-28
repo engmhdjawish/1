@@ -174,9 +174,60 @@ final class PortalSettingsService
         ]);
     }
 
-    /** @return array{base_url: string, ok: bool, status: int, message: string, via?: string} */
+    /** @return array{base_url: string, ok: bool, status: int, message: string} */
     public static function apiHealth(): array
     {
-        return ApiClient::probeHealth(true);
+        $base = rtrim(Config::get('AMINE_API_BASE_URL', 'http://127.0.0.1:5000') ?? '', '/');
+        $url = $base . '/api/health';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+        ]);
+        $response = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = curl_error($ch);
+        if ($response === false) {
+            return [
+                'base_url' => $base,
+                'ok' => false,
+                'status' => 0,
+                'message' => $error !== '' ? $error : 'تعذر الاتصال بالـ API.',
+            ];
+        }
+
+        if ($status >= 200 && $status < 300) {
+            return [
+                'base_url' => $base,
+                'ok' => true,
+                'status' => $status,
+                'message' => 'الاتصال بالـ API يعمل بشكل طبيعي.',
+            ];
+        }
+
+        $bodyMessage = '';
+        if (is_string($response) && $response !== '') {
+            $decoded = json_decode($response, true);
+            if (is_array($decoded)) {
+                foreach (['message', 'title', 'detail'] as $field) {
+                    $text = trim((string) ($decoded[$field] ?? ''));
+                    if ($text !== '') {
+                        $bodyMessage = $text;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return [
+            'base_url' => $base,
+            'ok' => false,
+            'status' => $status,
+            'message' => $bodyMessage !== ''
+                ? $bodyMessage
+                : ($error !== '' ? $error : 'الـ API أعاد رمزًا غير متوقع: ' . $status),
+        ];
     }
 }
