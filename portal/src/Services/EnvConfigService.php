@@ -106,14 +106,25 @@ final class EnvConfigService
             $output[] = $key . '=' . self::encodeValue($next[$key]);
         }
 
-        $tempPath = $path . '.tmp';
         $payload = implode("\n", $output) . "\n";
-        if (file_put_contents($tempPath, $payload, LOCK_EX) === false) {
-            return ['ok' => false, 'message' => 'تعذر كتابة ملف .env المؤقت.'];
+        // Write via storage (usually www-data-writable). Avoid creating .env.tmp in the
+        // publish root — that directory is often root-owned after deploy.
+        $storageDir = \Portal\Config::storagePath();
+        if (!is_dir($storageDir)) {
+            @mkdir($storageDir, 0775, true);
         }
-        if (!rename($tempPath, $path)) {
+        $tempPath = rtrim($storageDir, '/\\') . '/.env.write.tmp';
+        if (file_put_contents($tempPath, $payload, LOCK_EX) === false) {
+            // Fallback: overwrite .env in place when the file itself is writable.
+            if (!is_writable($path) || file_put_contents($path, $payload, LOCK_EX) === false) {
+                return ['ok' => false, 'message' => 'تعذر كتابة ملف .env. اضبط ملكية الملف والمجلد لمستخدم PHP (مثل www-data).'];
+            }
+        } else {
+            $written = file_put_contents($path, (string) file_get_contents($tempPath), LOCK_EX);
             @unlink($tempPath);
-            return ['ok' => false, 'message' => 'تعذر استبدال ملف .env.'];
+            if ($written === false) {
+                return ['ok' => false, 'message' => 'تعذر استبدال ملف .env. تأكد أن الملف قابل للكتابة لمستخدم PHP.'];
+            }
         }
 
         self::applyRuntime($next);
