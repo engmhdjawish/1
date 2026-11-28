@@ -3812,8 +3812,7 @@ final class StoreCatalogService
             return;
         }
 
-        // Fresh TTL is short; ResponseCache keeps the file after soft expiry for offline LAN use.
-        ResponseCache::set($key, $catalog, 600);
+        ResponseCache::set($key, $catalog, 180);
     }
 
     /** @param array<string, mixed> $query @param array<string, mixed> $policy */
