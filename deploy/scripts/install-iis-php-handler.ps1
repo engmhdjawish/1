@@ -94,21 +94,49 @@ if (-not $SiteName) {
     Write-Warn "Site name not specified - using: $SiteName"
 }
 
+# Prefer forward slashes inside appcmd collection indexers (backslash breaks parsing).
+$phpCgiAppCmd = ($PhpCgiPath -replace '\\', '/')
+
+function Add-PhpHandler([string]$ConfigPath) {
+    $existing = & $appcmd list config $ConfigPath /section:handlers 2>&1 | Out-String
+    if ($existing -match "PHP_via_FastCGI" -or $existing -match "path=\"?\*\.php") {
+        Write-Warn "Handler for *.php already present at $ConfigPath - skipping add"
+        return $true
+    }
+
+    # Pass /+[…] as ONE argument — PowerShell must not split on commas/spaces.
+    $addArg = "/+[name='PHP_via_FastCGI',path='*.php',verb='*',modules='FastCgiModule',scriptProcessor='$phpCgiAppCmd',resourceType='Either',requireAccess='Script']"
+    $handlerResult = & $appcmd set config $ConfigPath /section:handlers $addArg 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warn "Site/path handler failed ($ConfigPath): $handlerResult"
+        return $false
+    }
+    Write-Ok "Handler *.php -> FastCGI added ($ConfigPath)"
+    return $true
+}
+
 Write-Step "Adding PHP handler to site: $SiteName"
-$handlerXml = & $appcmd list config "$SiteName/" /section:handlers /xml 2>&1 | Out-String
-if ($handlerXml -match 'path=''?\*\.php') {
-    Write-Warn 'Handler for *.php already exists on this site - skipping add'
-} else {
-    $handlerResult = & $appcmd set config "$SiteName/" /section:handlers /+`"[name='PHP_via_FastCGI',path='*.php',verb='*',modules='FastCGIModule',scriptProcessor='$PhpCgiPath',resourceType='Either',requireAccess='Script']`" 2>&1
+$added = Add-PhpHandler "$SiteName/"
+if (-not $added) {
+    Write-Step 'Falling back to server-level (apphost) PHP handler'
+    $addArg = "/+[name='PHP_via_FastCGI',path='*.php',verb='*',modules='FastCgiModule',scriptProcessor='$phpCgiAppCmd',resourceType='Either',requireAccess='Script']"
+    $handlerResult = & $appcmd set config /section:system.webServer/handlers $addArg /commit:apphost 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Fail "Could not add PHP handler: $handlerResult"
+        Write-Host ''
+        Write-Host 'Manual IIS Manager steps:' -ForegroundColor Yellow
+        Write-Host "  1) Select site '$SiteName' -> Handler Mappings -> Add Module Mapping" -ForegroundColor Gray
+        Write-Host "  2) Request path: *.php" -ForegroundColor Gray
+        Write-Host "  3) Module: FastCgiModule" -ForegroundColor Gray
+        Write-Host "  4) Executable: $PhpCgiPath" -ForegroundColor Gray
+        Write-Host "  5) Name: PHP_via_FastCGI -> OK -> Yes to FastCGI" -ForegroundColor Gray
         exit 1
     }
-    Write-Ok 'Handler *.php -> FastCGI added'
+    Write-Ok 'Handler *.php -> FastCGI added at server level'
 }
 
 Write-Step 'Setting default document index.php'
-& $appcmd set config "$SiteName/" /section:defaultDocument /+files.[value='index.php'] 2>$null | Out-Null
+& $appcmd set config "$SiteName/" /section:defaultDocument "/+files.[value='index.php']" 2>$null | Out-Null
 
 Write-Step 'Restarting IIS'
 & $env:windir\system32\iisreset.exe /restart | Out-Null
