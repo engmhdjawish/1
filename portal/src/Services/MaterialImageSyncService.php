@@ -67,6 +67,8 @@ final class MaterialImageSyncService
         self::ensureTable();
         $fingerprint = self::fileFingerprint($localFilePath);
 
+        // Same bytes already synced → keep synced. Re-pending caused a second Amine upload
+        // (photo_1.jpg) and renamed the only local copy away from older Amine GUIDs.
         $stmt = Database::pdo()->prepare(
             'INSERT INTO material_image_sync_queue (
                 file_name, local_file_path, local_thumb_path, local_size_bytes, local_sha256,
@@ -80,7 +82,15 @@ final class MaterialImageSyncService
                 local_thumb_path = EXCLUDED.local_thumb_path,
                 local_size_bytes = EXCLUDED.local_size_bytes,
                 local_sha256 = EXCLUDED.local_sha256,
-                sync_status = \'pending\'::material_image_sync_status,
+                sync_status = CASE
+                    WHEN material_image_sync_queue.sync_status = \'synced\'::material_image_sync_status
+                         AND material_image_sync_queue.amine_image_guid IS NOT NULL
+                         AND material_image_sync_queue.local_sha256 IS NOT NULL
+                         AND EXCLUDED.local_sha256 IS NOT NULL
+                         AND material_image_sync_queue.local_sha256 = EXCLUDED.local_sha256
+                    THEN material_image_sync_queue.sync_status
+                    ELSE \'pending\'::material_image_sync_status
+                END,
                 amine_image_guid = CASE
                     WHEN material_image_sync_queue.local_sha256 IS NOT NULL
                          AND EXCLUDED.local_sha256 IS NOT NULL
@@ -89,8 +99,24 @@ final class MaterialImageSyncService
                     THEN material_image_sync_queue.amine_image_guid
                     ELSE NULL
                 END,
-                amine_sync_error_ar = NULL,
-                synced_to_amine_at = NULL,
+                amine_sync_error_ar = CASE
+                    WHEN material_image_sync_queue.sync_status = \'synced\'::material_image_sync_status
+                         AND material_image_sync_queue.amine_image_guid IS NOT NULL
+                         AND material_image_sync_queue.local_sha256 IS NOT NULL
+                         AND EXCLUDED.local_sha256 IS NOT NULL
+                         AND material_image_sync_queue.local_sha256 = EXCLUDED.local_sha256
+                    THEN material_image_sync_queue.amine_sync_error_ar
+                    ELSE NULL
+                END,
+                synced_to_amine_at = CASE
+                    WHEN material_image_sync_queue.sync_status = \'synced\'::material_image_sync_status
+                         AND material_image_sync_queue.amine_image_guid IS NOT NULL
+                         AND material_image_sync_queue.local_sha256 IS NOT NULL
+                         AND EXCLUDED.local_sha256 IS NOT NULL
+                         AND material_image_sync_queue.local_sha256 = EXCLUDED.local_sha256
+                    THEN material_image_sync_queue.synced_to_amine_at
+                    ELSE NULL
+                END,
                 updated_at = NOW()'
         );
         $stmt->execute([
@@ -752,7 +778,9 @@ final class MaterialImageSyncService
                     file_name,
                     local_file_path,
                     local_thumb_path,
-                    sync_status::text AS sync_status
+                    sync_status::text AS sync_status,
+                    amine_image_guid::text AS amine_image_guid,
+                    local_sha256
                  FROM material_image_sync_queue
                  WHERE sync_status IN ('pending', 'failed')
                  ORDER BY created_at ASC
@@ -773,6 +801,7 @@ final class MaterialImageSyncService
             $id = (string) ($row['id'] ?? '');
             $fileName = (string) ($row['file_name'] ?? '');
             $localPath = (string) ($row['local_file_path'] ?? '');
+            $existingGuid = trim((string) ($row['amine_image_guid'] ?? ''));
 
             $update = $pdo->prepare(
                 "UPDATE material_image_sync_queue
@@ -799,6 +828,21 @@ final class MaterialImageSyncService
         }
 
         $fingerprint = self::fileFingerprint($localPath);
+        if ($fingerprint === null) {
+            self::markFailed($id, 'تعذر قراءة بصمة الملف المحلي.');
+
+            return [
+                'ok' => false,
+                'message' => 'تعذر قراءة بصمة الملف: ' . $fileName,
+                'item' => self::getById($id),
+            ];
+        }
+
+        // Reuse an existing Amine image with the same bytes instead of creating photo_N.jpg ghosts.
+        $reused = self::tryReuseExistingAmineImage($id, $fileName, $fingerprint, $existingGuid);
+        if ($reused !== null) {
+            return $reused;
+        }
 
         try {
             $response = ApiClient::postMultipart('/api/material-images', [], [[
@@ -1729,6 +1773,56 @@ final class MaterialImageSyncService
             'amine_image_guid' => $amineGuid,
             'uploaded_by_web_user_id' => $uploadedByUserId !== null && $uploadedByUserId !== '' ? $uploadedByUserId : null,
         ]);
+    }
+
+    /**
+     * Avoid uploading duplicate bytes that Amine already has under this file name (or a known GUID).
+     *
+     * @param array{size_bytes: int, sha256: string} $fingerprint
+     * @return array{ok: bool, message: string, item?: array<string, mixed>}|null
+     */
+    private static function tryReuseExistingAmineImage(
+        string $id,
+        string $fileName,
+        array $fingerprint,
+        string $existingGuid
+    ): ?array {
+        if ($existingGuid !== '') {
+            try {
+                $response = ApiClient::get('/api/material-images/' . rawurlencode($existingGuid));
+                if (($response['ok'] ?? false) && is_array($response['data'] ?? null)) {
+                    self::markSynced($id, $existingGuid, $fingerprint);
+
+                    return [
+                        'ok' => true,
+                        'message' => 'الصورة «' . $fileName . '» موجودة مسبقاً على الأمين — لم يُرفع نسخة مكررة.',
+                        'item' => self::getById($id),
+                    ];
+                }
+            } catch (Throwable) {
+                // Fall through to filename lookup / upload.
+            }
+        }
+
+        $amine = self::lookupOnAmineBatch([
+            ['file_name' => $fileName, 'fingerprint' => $fingerprint],
+        ])[self::lookupKey($fileName)] ?? null;
+
+        if ($amine === null || !self::amineHasDbRecord($amine)) {
+            return null;
+        }
+
+        if (!self::fingerprintsMatch($fingerprint, $amine) || !self::amineFileExistsOnDisk($amine)) {
+            return null;
+        }
+
+        self::markSyncedFromMatch($id, $amine, $fingerprint);
+
+        return [
+            'ok' => true,
+            'message' => 'الصورة «' . $fileName . '» مطابقة لما على الأمين — لم يُرفع نسخة مكررة.',
+            'item' => self::getById($id),
+        ];
     }
 
     /** @param array<string, mixed> $amine */

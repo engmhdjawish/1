@@ -200,6 +200,7 @@ final class MaterialImageStorageService
         $fileName = (string) ($result['file_name'] ?? '');
         $localPath = self::safeJoin($settings['images_dir'], $fileName) ?? '';
         $thumbPath = self::safeJoin($settings['thumbnails_dir'], $fileName);
+        $alreadyExists = (bool) ($result['already_exists'] ?? false);
 
         try {
             MaterialImageSyncService::enqueue($fileName, $localPath, $thumbPath, $uploadedByUserId);
@@ -210,6 +211,19 @@ final class MaterialImageStorageService
                 'file_name' => $fileName,
                 'replaced' => (bool) ($result['replaced'] ?? false),
                 'local_path' => $localPath,
+            ];
+        }
+
+        if ($alreadyExists) {
+            return [
+                'ok' => true,
+                'message' => 'الصورة موجودة مسبقاً بنفس المحتوى («' . $fileName . '») — لم تُنشأ نسخة مكررة على الأمين.',
+                'file_name' => $fileName,
+                'replaced' => false,
+                'renamed' => (bool) ($result['renamed'] ?? false),
+                'requested_name' => (string) ($result['requested_name'] ?? $fileName),
+                'local_path' => $localPath,
+                'already_exists' => true,
             ];
         }
 
@@ -1508,6 +1522,18 @@ final class MaterialImageStorageService
                 'stored_file_name' => $stored,
                 'has_local' => true,
                 'local_path' => $localPath,
+            ];
+        }
+
+        // Older Amine GUID after a same-bytes re-upload may lack a local name match —
+        // serve via GUID (pull-on-demand) so the card is not blank.
+        if ($imageGuid !== '') {
+            return [
+                'preview_url' => self::imageGuidUrl($imageGuid, true),
+                'preview_full_url' => self::imageGuidUrl($imageGuid, false),
+                'stored_file_name' => '',
+                'has_local' => false,
+                'local_path' => '',
             ];
         }
 
