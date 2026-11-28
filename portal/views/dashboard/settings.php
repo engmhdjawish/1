@@ -8,7 +8,7 @@ use Portal\Services\AccessPolicyService;
 /** @var array<string, string> $company */
 /** @var list<array<string, mixed>> $policies */
 /** @var string|null $guestPolicyId */
-/** @var array{base_url: string, ok: bool, status: int, message: string} $apiHealth */
+/** @var array{base_url: string, ok: bool, status: int, message: string, via?: string} $apiHealth */
 /** @var array{ok: bool, message: string} $dbHealth */
 /** @var array<string, string> $integration */
 /** @var bool $canManageCompany */
@@ -301,13 +301,26 @@ $tabUrl = static function (string $key) use ($tab): string {
       <div class="flex items-center justify-between gap-2">
         <h3 class="font-bold text-sm">Amine API</h3>
         <span class="text-[11px] font-bold px-2 py-1 rounded-full <?= $apiHealth['ok'] ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700' ?>">
-          <?= $apiHealth['ok'] ? 'متصل' : 'غير متصل' ?>
+          <?php
+            if (!$apiHealth['ok']) {
+                echo 'غير متصل';
+            } elseif (($apiHealth['via'] ?? '') === 'lan') {
+                echo 'متصل (شبكة محلية)';
+            } else {
+                echo 'متصل';
+            }
+          ?>
         </span>
       </div>
       <p class="text-xs text-text-muted"><?= h($apiHealth['message']) ?></p>
       <label class="text-xs block">
         <span class="text-text-muted block mb-0.5">رابط API *</span>
         <input name="amine_api_base_url" required value="<?= h($integration['AMINE_API_BASE_URL'] ?? '') ?>" class="h-9 w-full rounded-lg border border-border-subtle px-3 text-sm font-mono" dir="ltr">
+      </label>
+      <label class="text-xs block">
+        <span class="text-text-muted block mb-0.5">رابط API على الشبكة المحلية (اختياري)</span>
+        <input name="amine_api_base_url_lan" value="<?= h($integration['AMINE_API_BASE_URL_LAN'] ?? '') ?>" placeholder="http://192.168.x.x:9090" class="h-9 w-full rounded-lg border border-border-subtle px-3 text-sm font-mono" dir="ltr">
+        <span class="text-[11px] text-text-muted mt-1 block">عند انقطاع الإنترنت يجرّب الموقع هذا الرابط تلقائياً إن كان الخادم والأمين على نفس الشبكة. اتركه فارغاً إن لم يكن متاحاً.</span>
       </label>
       <label class="text-xs block">
         <span class="text-text-muted block mb-0.5">اسم مستخدم الخدمة *</span>

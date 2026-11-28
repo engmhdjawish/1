@@ -43,6 +43,8 @@ PORTAL_DB_USER=portal
 PORTAL_DB_PASSWORD=portal
 
 AMINE_API_BASE_URL=http://127.0.0.1:5000
+# Optional: LAN failover when the public Amine URL is unreachable
+# AMINE_API_BASE_URL_LAN=http://192.168.1.10:9090
 AMINE_API_USERNAME=portal-service
 AMINE_API_PASSWORD=YourApiPassword
 

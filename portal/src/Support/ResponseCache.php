@@ -10,6 +10,9 @@ final class ResponseCache
 {
     private const DEFAULT_TTL = 120;
 
+    /** Keep expired entries for stale-if-error (catalog offline fallback). */
+    private const STALE_KEEP_SECONDS = 604800; // 7 days
+
     /** @return mixed|null */
     public static function get(string $key)
     {
@@ -29,9 +32,8 @@ final class ResponseCache
         }
 
         $expiresAt = (int) ($payload['expires_at'] ?? 0);
+        // Soft expiry: treat as miss but keep the file so getStale() can serve it offline.
         if ($expiresAt > 0 && $expiresAt < time()) {
-            @unlink($path);
-
             return null;
         }
 
@@ -116,7 +118,8 @@ final class ResponseCache
             } else {
                 $payload = json_decode($raw, true);
                 $expiresAt = is_array($payload) ? (int) ($payload['expires_at'] ?? 0) : 0;
-                if ($expiresAt > 0 && $expiresAt < $now) {
+                // Hard prune only after soft TTL + grace so offline stale catalog survives WAN outages.
+                if ($expiresAt > 0 && ($expiresAt + self::STALE_KEEP_SECONDS) < $now) {
                     @unlink($path);
                     ++$removed;
                 }

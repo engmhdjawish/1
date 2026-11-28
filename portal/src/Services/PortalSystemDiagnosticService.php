@@ -237,30 +237,45 @@ final class PortalSystemDiagnosticService
     /** @return array<string, mixed> */
     private static function checkApiHealthTimed(): array
     {
-        $base = rtrim(Config::get('AMINE_API_BASE_URL', 'http://127.0.0.1:5000') ?? '', '/');
-        $url = $base . '/api/health';
-        $timed = self::timedHttpGet($url, 15);
+        $started = hrtime(true);
+        $health = ApiClient::probeHealth(true);
+        $ms = (int) round((hrtime(true) - $started) / 1e6);
+        $base = rtrim((string) ($health['base_url'] ?? ''), '/');
+        $lan = rtrim((string) (Config::get('AMINE_API_BASE_URL_LAN', '') ?? ''), '/');
+        $via = (string) ($health['via'] ?? 'none');
 
         $recommendations = [];
-        $ok = $timed['ok'] && $timed['status'] >= 200 && $timed['status'] < 300;
+        $ok = (bool) ($health['ok'] ?? false);
         $detail = $ok
             ? 'API الأمين يستجيب على /api/health.'
-            : 'فشل health: ' . ($timed['error'] !== '' ? $timed['error'] : 'HTTP ' . $timed['status']);
+            : 'فشل health: ' . trim((string) ($health['message'] ?? 'تعذر الاتصال'));
 
         if (!$ok) {
             $recommendations[] = 'تحقق من تشغيل خدمة API الأمين والشبكة بين سيرفر Portal وسيرفر API.';
-        } elseif ($timed['ms'] > 3000) {
+            if ($lan !== '') {
+                $recommendations[] = 'تم ضبط AMINE_API_BASE_URL_LAN لكن كلا المسارين (العام والمحلي) فشل.';
+            } else {
+                $recommendations[] = 'أضف رابط الشبكة المحلية AMINE_API_BASE_URL_LAN ليعمل المتجر داخل الشبكة عند انقطاع الإنترنت.';
+            }
+        } elseif ($ms > 3000) {
             $detail .= ' بطيء جداً.';
-            $recommendations[] = 'health API بطيء — السيرver الذي عليه API أو SQL Server مشغول.';
-        } elseif ($timed['ms'] > 800) {
+            $recommendations[] = 'health API بطيء — السيرفر الذي عليه API أو SQL Server مشغول.';
+        } elseif ($ms > 800) {
             $detail .= ' أبطأ من المعتاد.';
         }
 
-        $detail .= ' · ' . $base . ' · ' . $timed['ms'] . ' ms';
+        if ($ok && $via === 'lan') {
+            $detail .= ' (عبر الشبكة المحلية)';
+        }
 
-        $severity = !$ok ? 'critical' : ($timed['ms'] > 3000 ? 'critical' : ($timed['ms'] > 800 ? 'warning' : 'ok'));
+        $detail .= ' · ' . ($base !== '' ? $base : '—') . ' · ' . $ms . ' ms';
+        if ($lan !== '') {
+            $detail .= ' · LAN=' . $lan;
+        }
 
-        return self::makeCheck('api_health', 'API الأمين — health', $ok, $detail, $timed['ms'], $severity, $recommendations);
+        $severity = !$ok ? 'critical' : ($ms > 3000 ? 'critical' : ($ms > 800 ? 'warning' : 'ok'));
+
+        return self::makeCheck('api_health', 'API الأمين — health', $ok, $detail, $ms, $severity, $recommendations);
     }
 
     /** @return array<string, mixed> */
