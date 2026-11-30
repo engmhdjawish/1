@@ -32,6 +32,7 @@
       page: Math.max(1, parseInt(params.get('page') || '1', 10) || 1),
       sort: params.get('sort') || 'number:asc',
       isAvailable: params.get('isAvailable') || '',
+      hasImage: params.get('hasImage') || '',
       materialTypes: list('materialTypes'),
       manufacturers: list('manufacturers'),
       ageCategories: list('ageCategories'),
@@ -46,12 +47,12 @@
     if (state.filters.page > 1) params.set('page', String(state.filters.page));
     if (state.filters.sort && state.filters.sort !== 'number:asc') params.set('sort', state.filters.sort);
     if (state.filters.isAvailable) params.set('isAvailable', state.filters.isAvailable);
+    if (state.filters.hasImage) params.set('hasImage', state.filters.hasImage);
     ['materialTypes', 'manufacturers', 'ageCategories', 'sizeRanges', 'countryOfOrigins'].forEach((key) => {
       (state.filters[key] || []).forEach((value) => params.append(key + '[]', value));
     });
     const query = params.toString();
-    const next = window.location.pathname + (query ? '?' + query : '');
-    window.history.replaceState({}, '', next);
+    window.history.replaceState({}, '', window.location.pathname + (query ? '?' + query : ''));
   }
 
   function apiUrl(action, extra) {
@@ -116,13 +117,12 @@
       .replace(/"/g, '&quot;');
   }
 
-  function formatMoney(value, suffix) {
+  function formatMoney(value) {
     const num = Number(value || 0);
     if (!Number.isFinite(num) || num <= 0) return '';
-    const text = num >= 1000
+    return num >= 1000
       ? num.toLocaleString('en-US', { maximumFractionDigits: 0 })
       : num.toLocaleString('en-US', { maximumFractionDigits: 2 });
-    return text + (suffix ? ' ' + suffix : '');
   }
 
   function formatQty(value) {
@@ -131,17 +131,21 @@
     return num.toLocaleString('en-US', { maximumFractionDigits: 2 });
   }
 
+  function cartQtyByGuid() {
+    const map = {};
+    readCart().forEach((line) => {
+      map[line.materialGuid] = Number(line.quantity || 0);
+    });
+    return map;
+  }
+
   function facetOptions(param) {
     const catalog = state.catalog || {};
     const selected = state.filters[param] || [];
     const options = {};
-    const sources = [
-      (catalog.resultFilters || {})[param] || [],
-      (catalog.filterOptions || {})[param] || [],
-    ];
-    sources.forEach((source) => {
+    [(catalog.resultFilters || {})[param] || [], (catalog.filterOptions || {})[param] || []].forEach((source) => {
       source.forEach((row) => {
-        const value = String(Array.isArray(row) ? '' : (row && typeof row === 'object' ? (row.value || '') : row)).trim();
+        const value = String(row && typeof row === 'object' ? (row.value || '') : row).trim();
         if (!value || Object.prototype.hasOwnProperty.call(options, value)) return;
         const count = row && typeof row === 'object' && row.count != null ? Number(row.count) : null;
         options[value] = Number.isFinite(count) ? count : null;
@@ -154,9 +158,7 @@
   }
 
   function renderLoading() {
-    if (els.grid) {
-      els.grid.innerHTML = '<p class="se-notice">جاري تحميل الكتالوج…</p>';
-    }
+    if (els.grid) els.grid.innerHTML = '<p class="se-notice">جاري تحميل الكتالوج…</p>';
   }
 
   function renderFilters() {
@@ -172,13 +174,12 @@
     const pills = facetMeta.map((facet) => {
       const options = facetOptions(facet.key);
       const values = Object.keys(options);
-      if (values.length === 0) return '';
+      if (!values.length) return '';
       const selected = state.filters[facet.key] || [];
       const optionsHtml = values.map((value) => {
-        const checked = selected.includes(value) ? ' checked' : '';
-        const active = selected.includes(value) ? ' is-checked' : '';
-        return `<label class="se-opt${active}" data-se-opt="${escapeHtml(value)}">
-          <input type="checkbox" data-lp-facet="${escapeHtml(facet.key)}" value="${escapeHtml(value)}"${checked}>
+        const checked = selected.includes(value);
+        return `<label class="se-opt${checked ? ' is-checked' : ''}">
+          <input type="checkbox" data-lp-facet="${escapeHtml(facet.key)}" value="${escapeHtml(value)}"${checked ? ' checked' : ''}>
           <span class="se-opt__box" aria-hidden="true"></span>
           <span class="se-opt__text">${escapeHtml(value)}</span>
         </label>`;
@@ -205,6 +206,8 @@
     }).join('');
 
     const availableOn = state.filters.isAvailable === '1';
+    const imageValue = state.filters.hasImage || '';
+
     els.filters.innerHTML = `<form class="se-bar" data-se-bar>
       <div class="se-bar__row">
         ${pills}
@@ -212,6 +215,15 @@
           <input type="checkbox" data-lp-available value="1"${availableOn ? ' checked' : ''}>
           <span class="se-toggle__track" aria-hidden="true"><span class="se-toggle__thumb"></span></span>
           <span>المتوفر فقط</span>
+        </label>
+        <label class="se-sort">
+          <span class="material-symbols-outlined" aria-hidden="true">image</span>
+          <span class="sr-only">الصورة</span>
+          <select data-lp-has-image>
+            <option value=""${imageValue === '' ? ' selected' : ''}>كل الصور</option>
+            <option value="1"${imageValue === '1' ? ' selected' : ''}>يحوي صورة</option>
+            <option value="0"${imageValue === '0' ? ' selected' : ''}>بلا صورة</option>
+          </select>
         </label>
         <label class="se-sort">
           <span class="material-symbols-outlined" aria-hidden="true">swap_vert</span>
@@ -236,6 +248,8 @@
       (state.filters[key] || []).forEach((value) => chips.push({ key, value, text: value, icon: null }));
     });
     if (state.filters.isAvailable === '1') chips.push({ key: 'isAvailable', value: null, text: 'المتوفر فقط', icon: null });
+    if (state.filters.hasImage === '1') chips.push({ key: 'hasImage', value: null, text: 'يحوي صورة', icon: 'image' });
+    if (state.filters.hasImage === '0') chips.push({ key: 'hasImage', value: null, text: 'بلا صورة', icon: 'hide_image' });
     if (!chips.length) {
       els.chips.innerHTML = '';
       return;
@@ -250,59 +264,164 @@
     </div>`;
   }
 
+  function priceBlockHtml(item) {
+    const unitSp = formatMoney(item.unitSalePriceSyp);
+    const packSp = formatMoney(item.packageSalePriceSyp);
+    const unitUsd = formatMoney(item.unitSalePriceUsd);
+    const packUsd = formatMoney(item.packageSalePriceUsd);
+    if (!unitSp && !packSp && !unitUsd && !packUsd) return '';
+    let html = '<div class="offer-price-block" data-store-price-block>';
+    if (unitSp || packSp) {
+      html += '<div class="store-price-currency store-price-currency--syp">';
+      if (unitSp) {
+        html += `<div class="offer-price-block__row offer-price-block__row--main">
+          <span class="offer-price-block__label">سعر ${escapeHtml(item.primaryUnit)}</span>
+          <div class="offer-price-block__values">
+            <span class="offer-price-block__amount offer-price-block__amount--syp"><span class="store-num" dir="ltr">${escapeHtml(unitSp)}</span> <small>ل.س</small></span>
+          </div>
+        </div>`;
+      }
+      if (packSp) {
+        html += `<div class="offer-price-block__row">
+          <span class="offer-price-block__label">سعر ${escapeHtml(item.packageUnit)}</span>
+          <div class="offer-price-block__values">
+            <span class="offer-price-block__amount offer-price-block__amount--pack offer-price-block__amount--syp"><span class="store-num" dir="ltr">${escapeHtml(packSp)}</span> <small>ل.س</small></span>
+          </div>
+        </div>`;
+      }
+      html += '</div>';
+    }
+    if (unitUsd || packUsd) {
+      html += '<div class="store-price-currency store-price-currency--usd">';
+      if (unitUsd) {
+        html += `<div class="offer-price-block__row offer-price-block__row--main">
+          <span class="offer-price-block__label">سعر ${escapeHtml(item.primaryUnit)}</span>
+          <div class="offer-price-block__values">
+            <span class="offer-price-block__amount"><span class="store-num" dir="ltr">${escapeHtml(unitUsd)}</span> <small>$</small></span>
+          </div>
+        </div>`;
+      }
+      if (packUsd) {
+        html += `<div class="offer-price-block__row">
+          <span class="offer-price-block__label">سعر ${escapeHtml(item.packageUnit)}</span>
+          <div class="offer-price-block__values">
+            <span class="offer-price-block__amount offer-price-block__amount--pack"><span class="store-num" dir="ltr">${escapeHtml(packUsd)}</span> <small>$</small></span>
+          </div>
+        </div>`;
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function addCartHtml(item, cartQty) {
+    const inCart = cartQty > 0;
+    const qtyText = formatQty(cartQty) || '0';
+    if (inCart) {
+      return `<div class="store-add-cart store-add-cart--in-cart" data-cart-mode="in-cart" data-material-guid="${escapeHtml(item.materialGuid)}">
+        <div class="store-add-cart__in-cart">
+          <div class="store-cart-panel store-cart-panel--in-cart">
+            <div class="store-cart-panel__badge">
+              <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
+              <span>في السلة</span>
+            </div>
+            <div class="store-cart-panel__controls">
+              <div class="store-qty-stepper store-qty-stepper--card" data-cart-qty-adjust>
+                <button type="button" data-lp-bump-card="${escapeHtml(item.materialGuid)}" data-delta="-1" aria-label="إنقاص">−</button>
+                <div class="store-qty-stepper__value" dir="ltr">
+                  <output class="store-num">${escapeHtml(qtyText)}</output>
+                  <span class="store-qty-stepper__unit">${escapeHtml(item.packageUnit)}</span>
+                </div>
+                <button type="button" data-lp-bump-card="${escapeHtml(item.materialGuid)}" data-delta="1" aria-label="زيادة">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
+    return `<div class="store-add-cart" data-cart-mode="add" data-material-guid="${escapeHtml(item.materialGuid)}">
+      <div class="store-add-cart__add">
+        <div class="store-cart-panel store-cart-panel--add">
+          <div class="store-cart-panel__controls">
+            <div class="store-qty-stepper store-qty-stepper--card">
+              <button type="button" data-lp-qty-minus aria-label="إنقاص">−</button>
+              <div class="store-qty-stepper__value" dir="ltr">
+                <input type="number" class="store-num" min="1" step="1" value="1" data-lp-qty-input>
+                <span class="store-qty-stepper__unit">${escapeHtml(item.packageUnit)}</span>
+              </div>
+              <button type="button" data-lp-qty-plus aria-label="زيادة">+</button>
+            </div>
+          </div>
+          <button type="button" class="store-add-cart__submit" data-lp-add="${escapeHtml(item.materialGuid)}">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_shopping_cart</span>
+            إضافة
+          </button>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function renderCards() {
     const products = (state.catalog && state.catalog.products) || [];
     const apiError = state.catalog && state.catalog.apiError;
+    const qtyMap = cartQtyByGuid();
+
     if (!products.length) {
       if (els.grid) els.grid.innerHTML = '';
       if (els.empty) {
         els.empty.hidden = false;
-        if (apiError) {
-          els.empty.innerHTML = `<div class="store-empty-state store-empty-state--maintenance" role="status">
-            <span class="material-symbols-outlined store-empty-state__icon" aria-hidden="true">cloud_off</span>
-            <strong class="store-empty-state__title">عطل مؤقت</strong>
-            <p class="store-empty-state__text">${escapeHtml(apiError)}</p>
-          </div>`;
-        } else {
-          els.empty.innerHTML = `<div class="se-empty" role="status">
-            <span class="material-symbols-outlined se-empty__icon" aria-hidden="true">search_off</span>
-            <strong class="se-empty__title">لا توجد مواد مطابقة</strong>
-          </div>`;
-        }
+        els.empty.innerHTML = apiError
+          ? `<div class="store-empty-state store-empty-state--maintenance" role="status">
+              <span class="material-symbols-outlined store-empty-state__icon" aria-hidden="true">cloud_off</span>
+              <strong class="store-empty-state__title">عطل مؤقت</strong>
+              <p class="store-empty-state__text">${escapeHtml(apiError)}</p>
+            </div>`
+          : `<div class="se-empty" role="status">
+              <span class="material-symbols-outlined se-empty__icon" aria-hidden="true">search_off</span>
+              <strong class="se-empty__title">لا توجد مواد مطابقة</strong>
+            </div>`;
       }
       return;
     }
+
     if (els.empty) els.empty.hidden = true;
     if (!els.grid) return;
 
     els.grid.innerHTML = products.map((item) => {
       const unavailable = !item.isAvailable;
-      const priceSp = formatMoney(item.unitSalePriceSyp, 'ل.س');
-      const priceUsd = formatMoney(item.unitSalePriceUsd, '$');
       const stock = formatQty(item.packagesAvailable);
+      const cartQty = qtyMap[item.materialGuid] || 0;
       const image = item.imageUrl
-        ? `<img src="${escapeHtml(item.imageUrl)}" alt="" loading="lazy" class="mif-img">`
-        : `<span class="mif-fallback material-symbols-outlined" aria-hidden="true">image</span>`;
+        ? `<div class="material-image-frame material-image-frame--card">
+            <div class="material-image-frame__photo">
+              <img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" loading="lazy" decoding="async" class="material-image-frame__img" fetchpriority="low">
+            </div>
+          </div>`
+        : `<div class="material-image-frame material-image-frame--card material-image-frame--empty">
+            <div class="material-image-frame__photo">
+              <div class="material-image-frame__empty" role="img" aria-label="بلا صورة">
+                <span class="material-symbols-outlined material-image-frame__empty-icon" aria-hidden="true">hide_image</span>
+                <span class="material-image-frame__empty-label">بلا صورة</span>
+              </div>
+            </div>
+          </div>`;
+
       return `<article class="store-product-card${unavailable ? ' store-product-card--soon' : ''}">
         ${unavailable ? `<p class="store-soon-band"><span class="material-symbols-outlined" aria-hidden="true">block</span>غير متوفر</p>` : ''}
         <div class="store-product-card__media">
-          ${item.materialType ? `<span class="store-product-card__chip">${escapeHtml(item.materialType)}</span>` : ''}
+          ${!unavailable && item.materialType ? `<span class="store-product-card__chip">${escapeHtml(item.materialType)}</span>` : ''}
           ${item.materialCode ? `<span class="store-product-card__code-badge" dir="ltr">${escapeHtml(item.materialCode)}</span>` : ''}
-          <span class="material-image-frame material-image-frame--card">${image}</span>
+          ${image}
         </div>
         <div class="store-product-card__body">
           <h3 class="store-product-card__title">${escapeHtml(item.name)}</h3>
           ${item.manufacturer ? `<div class="store-product-card__brand">${escapeHtml(item.manufacturer)}</div>` : ''}
           <div class="store-product-card__pack">تعبئة <span class="store-num" dir="ltr">${escapeHtml(formatQty(item.packaging) || '1')}</span> ${escapeHtml(item.primaryUnit)} / ${escapeHtml(item.packageUnit)}</div>
-          <div class="store-product-card__price">
-            ${priceSp ? `<strong dir="ltr">${escapeHtml(priceSp)}</strong>` : ''}
-            ${priceUsd ? `<span dir="ltr">${escapeHtml(priceUsd)}</span>` : ''}
-          </div>
+          <div class="store-product-card__price">${priceBlockHtml(item)}</div>
           ${stock && !unavailable ? `<div class="store-product-card__stock"><span class="material-symbols-outlined text-sm" aria-hidden="true">inventory</span><span class="store-num" dir="ltr">${escapeHtml(stock)}</span> ${escapeHtml(item.packageUnit)}</div>` : ''}
         </div>
-        <div class="store-product-card__footer">
-          <button type="button" class="lp-add" data-lp-add="${escapeHtml(item.materialGuid)}" ${unavailable ? 'disabled' : ''}>إضافة للسلة</button>
-        </div>
+        ${unavailable ? '' : `<div class="store-product-card__footer">${addCartHtml(item, cartQty)}</div>`}
       </article>`;
     }).join('');
   }
@@ -319,9 +438,9 @@
     }
     els.pager.hidden = false;
     els.pager.innerHTML = `
-      <button type="button" data-lp-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>السابق</button>
-      <span>${page} / ${totalPages}</span>
-      <button type="button" data-lp-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>التالي</button>
+      <button type="button" class="store-btn store-btn--ghost" data-lp-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>السابق</button>
+      <span class="catalog-pagination__status">${page} / ${totalPages}</span>
+      <button type="button" class="store-btn store-btn--ghost" data-lp-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>التالي</button>
     `;
   }
 
@@ -329,6 +448,22 @@
     if (!els.count) return;
     const total = Number((state.catalog && state.catalog.totalCount) || 0);
     els.count.innerHTML = total > 0 ? `<strong>${total}</strong> مادة` : '';
+  }
+
+  function applyDensity() {
+    const density = window.localStorage?.getItem(DENSITY_KEY) === '2' ? '2' : '1';
+    document.documentElement.classList.toggle('se-dense', density === '2');
+    document.querySelectorAll('[data-se-density]').forEach((group) => {
+      group.hidden = false;
+      group.querySelectorAll('[data-se-density-set]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-se-density-set') === density ? 'true' : 'false');
+      });
+    });
+  }
+
+  function syncSearchInput() {
+    const input = els.search && els.search.querySelector('input[name="q"]');
+    if (input) input.value = state.filters.q || '';
   }
 
   function render() {
@@ -339,16 +474,8 @@
     renderCards();
     renderPager();
     syncSearchInput();
-  }
-
-  function syncSearchInput() {
-    const input = els.search && els.search.querySelector('input[name="q"]');
-    if (input) input.value = state.filters.q || '';
-  }
-
-  function applyDensity() {
-    const density = window.localStorage?.getItem(DENSITY_KEY) === '2' ? '2' : '1';
-    document.documentElement.classList.toggle('se-dense', density === '2');
+    syncCartBadges();
+    renderCart();
   }
 
   function readCart() {
@@ -365,22 +492,25 @@
     localStorage.setItem(CART_KEY, JSON.stringify(items));
     syncCartBadges();
     renderCart();
+    renderCards();
   }
 
   function syncCartBadges() {
     const count = readCart().reduce((sum, line) => sum + Number(line.quantity || 0), 0);
     document.querySelectorAll('[data-lp-cart-count]').forEach((node) => {
       node.textContent = String(count);
+      node.hidden = count <= 0;
     });
   }
 
-  function addToCart(guid) {
+  function addToCart(guid, quantity) {
     const product = ((state.catalog && state.catalog.products) || []).find((row) => row.materialGuid === guid);
     if (!product) return;
+    const qty = Math.max(1, Number(quantity) || 1);
     const items = readCart();
     const existing = items.find((line) => line.materialGuid === guid);
     if (existing) {
-      existing.quantity = Number(existing.quantity || 0) + 1;
+      existing.quantity = Number(existing.quantity || 0) + qty;
     } else {
       items.push({
         materialGuid: product.materialGuid,
@@ -392,7 +522,7 @@
         unitSalePriceSyp: product.unitSalePriceSyp,
         unitSalePriceUsd: product.unitSalePriceUsd,
         imageUrl: product.imageUrl,
-        quantity: 1,
+        quantity: qty,
       });
     }
     writeCart(items);
@@ -409,35 +539,73 @@
     writeCart(items);
   }
 
+  function setCartQty(guid, quantity) {
+    const qty = Math.max(0, Number(quantity) || 0);
+    let items = readCart();
+    if (qty <= 0) {
+      items = items.filter((line) => line.materialGuid !== guid);
+    } else {
+      items = items.map((line) => (line.materialGuid === guid ? { ...line, quantity: qty } : line));
+    }
+    writeCart(items);
+  }
+
   function renderCart() {
     if (!els.cartBody) return;
     const items = readCart();
     if (!items.length) {
-      els.cartBody.innerHTML = '<div class="lp-empty-cart">السلة فارغة — اختر مواداً من الكتالوج.</div>';
+      els.cartBody.innerHTML = `<div class="store-cart-empty">
+        <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
+        <strong>السلة فارغة</strong>
+        <p>اختر مواداً من الكتالوج لعرضها لموظف المبيعات.</p>
+      </div>`;
       return;
     }
-    els.cartBody.innerHTML = items.map((line) => {
-      const price = formatMoney(Number(line.unitSalePriceSyp || 0) * Number(line.packaging || 1) * Number(line.quantity || 0), 'ل.س');
-      return `<div class="lp-line">
-        ${line.imageUrl ? `<img src="${escapeHtml(line.imageUrl)}" alt="">` : '<div></div>'}
-        <div>
-          <p class="lp-line__title">${escapeHtml(line.name)}</p>
-          <p class="lp-line__meta" dir="ltr">${escapeHtml(line.materialCode || '')}</p>
-          <p class="lp-line__meta">${escapeHtml(price)}</p>
+
+    els.cartBody.innerHTML = `<div class="store-cart-lines">${items.map((line) => {
+      const unitSp = Number(line.unitSalePriceSyp || 0);
+      const packaging = Number(line.packaging || 1) || 1;
+      const qty = Number(line.quantity || 0);
+      const lineTotal = formatMoney(unitSp * packaging * qty);
+      const media = line.imageUrl
+        ? `<div class="store-order-line-card__media"><div class="store-order-line-card__thumb"><img src="${escapeHtml(line.imageUrl)}" alt="" loading="lazy"></div></div>`
+        : `<div class="store-order-line-card__media"><div class="store-order-line-card__placeholder"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span></div></div>`;
+      return `<article class="store-order-line-card store-cart-line-card" data-cart-line="${escapeHtml(line.materialGuid)}">
+        ${media}
+        <div class="store-order-line-card__body">
+          <div class="store-cart-line-card__head">
+            <div class="store-cart-line-card__head-main min-w-0">
+              <h3 class="store-order-line-card__title">${escapeHtml(line.name)}</h3>
+              ${line.materialCode ? `<span class="store-order-line-card__code store-num" dir="ltr">${escapeHtml(line.materialCode)}</span>` : ''}
+            </div>
+            <button type="button" class="store-cart-line-card__remove" data-lp-remove="${escapeHtml(line.materialGuid)}" aria-label="حذف من السلة">
+              <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+            </button>
+          </div>
+          <div class="store-cart-line-card__foot">
+            <div class="store-cart-line-card__controls">
+              <div class="store-cart-line-card__qty-row">
+                <div class="store-qty-stepper store-qty-stepper--compact">
+                  <button type="button" data-lp-bump="${escapeHtml(line.materialGuid)}" data-delta="-1" aria-label="إنقاص">−</button>
+                  <input type="number" class="store-num" dir="ltr" min="0.01" step="1" value="${escapeHtml(formatQty(qty) || String(qty))}" data-lp-qty-set="${escapeHtml(line.materialGuid)}">
+                  <button type="button" data-lp-bump="${escapeHtml(line.materialGuid)}" data-delta="1" aria-label="زيادة">+</button>
+                </div>
+                <span class="store-cart-line-card__unit">${escapeHtml(line.packageUnit || 'طرد')}</span>
+              </div>
+              ${lineTotal ? `<div class="store-order-line-card__total store-cart-line-card__total"><span>الإجمالي</span><strong class="store-num" dir="ltr">${escapeHtml(lineTotal)} ل.س</strong></div>` : ''}
+            </div>
+          </div>
         </div>
-        <div class="lp-line__qty">
-          <button type="button" data-lp-bump="${escapeHtml(line.materialGuid)}" data-delta="-1">−</button>
-          <strong dir="ltr">${escapeHtml(String(line.quantity || 0))}</strong>
-          <button type="button" data-lp-bump="${escapeHtml(line.materialGuid)}" data-delta="1">+</button>
-        </div>
-      </div>`;
-    }).join('');
+      </article>`;
+    }).join('')}</div>`;
   }
 
   function openDrawer() {
     if (!els.drawer) return;
+    els.drawer.hidden = false;
     els.drawer.classList.add('is-open');
     els.drawer.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('store-cart-drawer-open');
     renderCart();
   }
 
@@ -445,6 +613,8 @@
     if (!els.drawer) return;
     els.drawer.classList.remove('is-open');
     els.drawer.setAttribute('aria-hidden', 'true');
+    els.drawer.hidden = true;
+    document.body.classList.remove('store-cart-drawer-open');
   }
 
   function collectFacetSelections(param) {
@@ -464,9 +634,21 @@
       const target = event.target instanceof Element ? event.target : null;
       if (!target) return;
 
-      const closeBtn = target.closest('[data-se-close]');
-      if (closeBtn) {
-        const pill = closeBtn.closest('[data-se-pill]');
+      const densityBtn = target.closest('[data-se-density-set]');
+      if (densityBtn) {
+        window.localStorage?.setItem(DENSITY_KEY, densityBtn.getAttribute('data-se-density-set') || '1');
+        applyDensity();
+        return;
+      }
+
+      if (target.closest('[data-lp-scroll-top]')) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      const closePill = target.closest('[data-se-close]');
+      if (closePill) {
+        const pill = closePill.closest('[data-se-pill]');
         if (pill) pill.open = false;
         return;
       }
@@ -487,7 +669,7 @@
       if (chip) {
         const key = chip.getAttribute('data-lp-chip-key');
         const value = chip.getAttribute('data-lp-chip-value') || '';
-        if (key === 'q' || key === 'isAvailable') {
+        if (key === 'q' || key === 'isAvailable' || key === 'hasImage') {
           state.filters[key] = '';
         } else if (Array.isArray(state.filters[key])) {
           state.filters[key] = state.filters[key].filter((item) => item !== value);
@@ -503,6 +685,7 @@
           page: 1,
           sort: 'number:asc',
           isAvailable: '',
+          hasImage: '',
           materialTypes: [],
           manufacturers: [],
           ageCategories: [],
@@ -521,9 +704,30 @@
         return;
       }
 
+      const qtyMinus = target.closest('[data-lp-qty-minus]');
+      if (qtyMinus) {
+        const input = qtyMinus.closest('.store-qty-stepper')?.querySelector('[data-lp-qty-input]');
+        if (input) input.value = String(Math.max(1, (Number(input.value) || 1) - 1));
+        return;
+      }
+      const qtyPlus = target.closest('[data-lp-qty-plus]');
+      if (qtyPlus) {
+        const input = qtyPlus.closest('.store-qty-stepper')?.querySelector('[data-lp-qty-input]');
+        if (input) input.value = String(Math.max(1, (Number(input.value) || 1) + 1));
+        return;
+      }
+
       const addBtn = target.closest('[data-lp-add]');
       if (addBtn) {
-        addToCart(addBtn.getAttribute('data-lp-add') || '');
+        const root = addBtn.closest('.store-add-cart');
+        const input = root?.querySelector('[data-lp-qty-input]');
+        addToCart(addBtn.getAttribute('data-lp-add') || '', Number(input?.value || 1));
+        return;
+      }
+
+      const bumpCard = target.closest('[data-lp-bump-card]');
+      if (bumpCard) {
+        bumpCart(bumpCard.getAttribute('data-lp-bump-card') || '', Number(bumpCard.getAttribute('data-delta') || 0));
         return;
       }
 
@@ -537,6 +741,12 @@
       }
       if (target.closest('[data-lp-cart-clear]')) {
         writeCart([]);
+        return;
+      }
+
+      const removeBtn = target.closest('[data-lp-remove]');
+      if (removeBtn) {
+        writeCart(readCart().filter((line) => line.materialGuid !== removeBtn.getAttribute('data-lp-remove')));
         return;
       }
 
@@ -555,10 +765,20 @@
         loadCatalog();
         return;
       }
+      if (target.matches('[data-lp-has-image]')) {
+        state.filters.hasImage = target.value || '';
+        state.filters.page = 1;
+        loadCatalog();
+        return;
+      }
       if (target.matches('[data-lp-sort]')) {
         state.filters.sort = target.value || 'number:asc';
         state.filters.page = 1;
         loadCatalog();
+        return;
+      }
+      if (target.matches('[data-lp-qty-set]')) {
+        setCartQty(target.getAttribute('data-lp-qty-set') || '', Number(target.value || 0));
       }
     });
   }

@@ -34,10 +34,7 @@ final class CatalogService
         }
 
         $isAvailable = self::parseBool($query['isAvailable'] ?? null);
-        if ($isAvailable === null) {
-            // افتراضي المتجر: المتوفر أولاً عبر فلتر API عند طلب «المتوفر فقط»
-            $isAvailable = null;
-        }
+        $hasImage = self::parseBool($query['hasImage'] ?? null);
 
         $apiQuery = array_filter([
             'page' => $page,
@@ -50,13 +47,14 @@ final class CatalogService
             'sizeRanges' => $facets['sizeRanges'] !== [] ? implode(',', $facets['sizeRanges']) : null,
             'countryOfOrigins' => $facets['countryOfOrigins'] !== [] ? implode(',', $facets['countryOfOrigins']) : null,
             'isAvailable' => $isAvailable === null ? null : ($isAvailable ? 'true' : 'false'),
+            'hasImage' => $hasImage === null ? null : ($hasImage ? 'true' : 'false'),
             'includeResultFilters' => 'true',
         ], static fn ($v) => $v !== null && $v !== '');
 
         try {
             $materials = AmineClient::get('/api/materials', $apiQuery, 45);
         } catch (\Throwable $e) {
-            return self::emptyResult($page, $pageSize, $search, $sort, $facets, $isAvailable, $e->getMessage());
+            return self::emptyResult($page, $pageSize, $search, $sort, $facets, $isAvailable, $hasImage, $e->getMessage());
         }
 
         if (!$materials['ok']) {
@@ -65,7 +63,7 @@ final class CatalogService
                 $error = 'تعذر جلب المواد من الأمين (رمز ' . (int) ($materials['status'] ?? 0) . ')';
             }
 
-            return self::emptyResult($page, $pageSize, $search, $sort, $facets, $isAvailable, $error);
+            return self::emptyResult($page, $pageSize, $search, $sort, $facets, $isAvailable, $hasImage, $error);
         }
 
         $data = is_array($materials['data'] ?? null) ? $materials['data'] : [];
@@ -113,6 +111,7 @@ final class CatalogService
                 'q' => $search,
                 'sort' => $sort,
                 'isAvailable' => $isAvailable,
+                'hasImage' => $hasImage,
                 'materialTypes' => $facets['materialTypes'],
                 'manufacturers' => $facets['manufacturers'],
                 'ageCategories' => $facets['ageCategories'],
@@ -301,6 +300,7 @@ final class CatalogService
         string $sort,
         array $facets,
         ?bool $isAvailable,
+        ?bool $hasImage,
         string $error
     ): array {
         return [
@@ -319,6 +319,7 @@ final class CatalogService
                 'q' => $search,
                 'sort' => $sort,
                 'isAvailable' => $isAvailable,
+                'hasImage' => $hasImage,
                 'materialTypes' => $facets['materialTypes'],
                 'manufacturers' => $facets['manufacturers'],
                 'ageCategories' => $facets['ageCategories'],
