@@ -41,6 +41,48 @@ body {
   gap: 1rem;
 }
 
+.lp-header-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.lp-header-tools .site-header__icon-btn--cart {
+  position: relative;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--lp-line);
+  border-radius: 0.75rem;
+  background: #fff;
+  color: var(--lp-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.lp-header-tools .site-header__badge {
+  position: absolute;
+  top: -0.35rem;
+  inset-inline-end: -0.35rem;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--lp-brand);
+  color: #fff;
+  font-size: 0.68rem;
+  line-height: 1.2rem;
+  text-align: center;
+  font-weight: 800;
+}
+
+.lp-header-tools .site-header__badge.hidden {
+  display: none;
+}
+
 .lp-brand {
   display: flex;
   align-items: center;

@@ -522,10 +522,16 @@ $clearAllUrl = store_url(array_filter([
       <span class="material-symbols-outlined" aria-hidden="true">storefront</span>
       <span>المتجر</span>
     </a>
-    <button type="button" class="lab-dock__item" data-store-cart-open aria-haspopup="dialog">
-      <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
+    <button type="button" class="lab-dock__item" data-store-cart-open aria-haspopup="dialog" aria-controls="store-cart-drawer" aria-expanded="false">
+      <span class="lab-dock__icon">
+        <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
+        <span
+          data-store-cart-badge
+          class="lab-dock__badge<?= ((float) $dockCartPackages) <= 0 ? ' hidden' : '' ?>"
+          title="<?= ((float) $dockCartPackages) > 0 ? h(format_packages_display((float) $dockCartPackages) . ' طرد') : '' ?>"
+        ><span data-store-cart-badge-packages><?= ((float) $dockCartPackages) > 0 ? h(format_packages_display((float) $dockCartPackages)) : '0' ?></span></span>
+      </span>
       <span>السلة</span>
-      <span class="lab-dock__badge" data-store-cart-count<?= ((float) $dockCartPackages) <= 0 ? ' hidden' : '' ?>><?= h(format_packages_display((float) $dockCartPackages)) ?></span>
     </button>
   </div>
 </nav>

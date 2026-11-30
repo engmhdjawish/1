@@ -81,14 +81,32 @@ $content = ob_get_clean();
           <p class="lp-brand__tag">كتالوج المعرض · بدون طلب عبر الموقع</p>
         </div>
       </div>
-      <div class="site-header__currency" role="group" aria-label="عملة عرض الأسعار">
-        <span class="site-header__currency-label">العملة</span>
-        <div class="store-currency-toggle">
-          <button type="button" class="store-currency-toggle__btn<?= $storePriceCurrency === PricePreference::SYP ? ' is-active' : '' ?>" data-store-currency="<?= h(PricePreference::SYP) ?>" title="عرض الأسعار بالليرة السورية">ل.س</button>
-          <button type="button" class="store-currency-toggle__btn<?= $storePriceCurrency === PricePreference::USD ? ' is-active' : '' ?>" data-store-currency="<?= h(PricePreference::USD) ?>" title="عرض الأسعار بالدولار">$</button>
+      <div class="site-header__tools lp-header-tools">
+        <div class="site-header__currency" role="group" aria-label="عملة عرض الأسعار">
+          <span class="site-header__currency-label">العملة</span>
+          <div class="store-currency-toggle">
+            <button type="button" class="store-currency-toggle__btn<?= $storePriceCurrency === PricePreference::SYP ? ' is-active' : '' ?>" data-store-currency="<?= h(PricePreference::SYP) ?>" title="عرض الأسعار بالليرة السورية">ل.س</button>
+            <button type="button" class="store-currency-toggle__btn<?= $storePriceCurrency === PricePreference::USD ? ' is-active' : '' ?>" data-store-currency="<?= h(PricePreference::USD) ?>" title="عرض الأسعار بالدولار">$</button>
+          </div>
         </div>
+        <button
+          type="button"
+          class="site-header__icon-btn site-header__icon-btn--cart"
+          data-store-cart-open
+          title="السلة"
+          aria-label="السلة"
+          aria-controls="store-cart-drawer"
+          aria-expanded="false"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
+          <span
+            data-store-cart-badge
+            class="site-header__badge<?= $storeCartPackageCount > 0 ? '' : ' hidden' ?>"
+            title="<?= $storeCartPackageCount > 0 ? h(format_packages_display($storeCartPackageCount) . ' طرد') : '' ?>"
+          ><span data-store-cart-badge-packages><?= $storeCartPackageCount > 0 ? h(format_packages_display($storeCartPackageCount)) : '0' ?></span></span>
+        </button>
+        <div class="lp-mode<?= !empty($status['amine_ok']) ? ' is-ok' : ' is-local' ?>" data-lp-mode><?= h((string) ($status['message'] ?? 'كتالوج فقط')) ?></div>
       </div>
-      <div class="lp-mode<?= !empty($status['amine_ok']) ? ' is-ok' : ' is-local' ?>" data-lp-mode><?= h((string) ($status['message'] ?? 'كتالوج فقط')) ?></div>
     </div>
   </header>
 
