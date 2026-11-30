@@ -1,0 +1,731 @@
+/* Header: brand · nav · currency · account · tools — one grid, areas change per breakpoint. */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(255, 255, 255, 0.97);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+html.site-account-sheet-open .site-header {
+  z-index: 95;
+}
+
+.site-header__shell {
+  max-width: 80rem;
+  margin-inline: auto;
+  padding: 0.55rem 0.85rem 0.6rem;
+}
+
+.site-header__bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "brand tools"
+    "session currency"
+    "mnav mnav";
+  align-items: center;
+  column-gap: 0.6rem;
+  row-gap: 0.5rem;
+}
+
+.site-header__bar:not(:has(.site-header__currency)) {
+  grid-template-areas:
+    "brand tools"
+    "session session"
+    "mnav mnav";
+}
+
+.site-header__session:not(:has(*)) {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .site-header__shell {
+    padding: 0.7rem 1.25rem;
+  }
+
+  .site-header__bar,
+  .site-header__bar:not(:has(.site-header__currency)) {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas:
+      "brand session currency tools"
+      "mnav mnav mnav mnav";
+    column-gap: 0.85rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  .site-header__shell {
+    padding-block: 0.8rem;
+  }
+
+  .site-header__bar,
+  .site-header__bar:not(:has(.site-header__currency)) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "brand nav currency session tools";
+    column-gap: 1.1rem;
+    min-height: 3.6rem;
+  }
+}
+
+/* Brand */
+.site-header__brand {
+  grid-area: brand;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-header__brand:focus-visible {
+  outline: 2px solid #d81921;
+  outline-offset: 3px;
+  border-radius: 0.5rem;
+}
+
+.site-header__brand-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.site-header__brand-name {
+  overflow: hidden;
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #d81921;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site-header__brand-tagline {
+  overflow: hidden;
+  margin-top: 0.1rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #64748b;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .site-header__brand-name {
+    font-size: 1.2rem;
+  }
+
+  .site-header__brand-tagline {
+    font-size: 0.78rem;
+  }
+}
+
+/* Desktop nav */
+.site-header__nav {
+  grid-area: nav;
+  display: none;
+  justify-self: center;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border-radius: 9999px;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+}
+
+@media (min-width: 1280px) {
+  .site-header__nav {
+    display: inline-flex;
+  }
+}
+
+.site-header__nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.35rem;
+  padding: 0 1rem;
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #475569;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.site-header__nav-link:hover {
+  color: #d81921;
+  background: #fff;
+}
+
+.site-header__nav-link.is-active {
+  color: #fff;
+  background: linear-gradient(135deg, #b9151c 0%, #d81921 100%);
+  box-shadow: 0 6px 16px rgba(216, 25, 33, 0.22);
+}
+
+/* Icon tools */
+.site-header__tools {
+  grid-area: tools;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.site-header__icon-btn,
+.site-header__tools .notif-bell__btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.8rem;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.site-header__icon-btn[hidden] {
+  display: none;
+}
+
+.site-header__icon-btn:hover,
+.site-header__tools .notif-bell__btn:hover {
+  border-color: #fecaca;
+  background: #fff5f5;
+  color: #d81921;
+}
+
+.site-header__icon-btn .material-symbols-outlined {
+  font-size: 1.35rem;
+}
+
+.site-header__badge {
+  position: absolute;
+  top: -0.3rem;
+  left: -0.3rem;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  border-radius: 9999px;
+  background: #d81921;
+  color: #fff;
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 1.1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.site-header__badge.hidden {
+  display: none;
+}
+
+/* Session: guest buttons or the account chip */
+.site-header__session {
+  grid-area: session;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.site-header__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 2.5rem;
+  padding: 0 0.95rem;
+  border-radius: 0.8rem;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.site-header__btn .material-symbols-outlined {
+  font-size: 1.1rem;
+}
+
+.site-header__btn--ghost {
+  color: #334155;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+}
+
+.site-header__btn--ghost:hover {
+  border-color: #fecaca;
+  color: #d81921;
+  background: #fff5f5;
+}
+
+.site-header__btn--primary {
+  color: #fff;
+  border: 1px solid transparent;
+  background: linear-gradient(135deg, #b9151c 0%, #d81921 100%);
+  box-shadow: 0 8px 18px rgba(216, 25, 33, 0.2);
+}
+
+.site-header__btn--primary:hover {
+  filter: brightness(1.05);
+}
+
+@media (max-width: 639px) {
+  .site-header__session .site-header__btn {
+    flex: 1 1 0;
+  }
+}
+
+/* Currency */
+.site-header__currency {
+  grid-area: currency;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  justify-self: end;
+}
+
+.site-header__currency-label {
+  font-size: 0.6875rem;
+  font-weight: 800;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+@media (max-width: 1279px) {
+  .site-header__currency-label {
+    display: none;
+  }
+}
+
+.site-header__currency .store-currency-toggle__btn {
+  min-width: 2.4rem;
+  height: 2.4rem;
+}
+
+/* Account chip + menu (customer and staff share one control; the dock opens it too) */
+.site-account {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+@media (min-width: 640px) {
+  .site-account {
+    flex: 0 1 auto;
+  }
+}
+
+.site-account__trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  max-width: 100%;
+  min-height: 2.6rem;
+  padding: 0.25rem 0.4rem 0.25rem 0.6rem;
+  border: 1px solid #fecaca;
+  border-radius: 0.9rem;
+  background: #fff7f7;
+  color: #7f1d1d;
+  cursor: pointer;
+  text-align: start;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+@media (min-width: 640px) {
+  .site-account__trigger {
+    width: auto;
+    max-width: 17rem;
+  }
+}
+
+.site-account--staff .site-account__trigger {
+  border-color: #c7d2fe;
+  background: #f5f7ff;
+  color: #312e81;
+}
+
+.site-account__trigger:hover,
+.site-account.is-open .site-account__trigger {
+  border-color: #f87171;
+  box-shadow: 0 6px 16px rgba(216, 25, 33, 0.12);
+}
+
+.site-account--staff .site-account__trigger:hover,
+.site-account--staff.is-open .site-account__trigger {
+  border-color: #818cf8;
+  box-shadow: 0 6px 16px rgba(67, 56, 202, 0.12);
+}
+
+.site-account__trigger:focus-visible {
+  outline: 2px solid #d81921;
+  outline-offset: 2px;
+}
+
+.site-account__icon {
+  flex: none;
+  font-size: 1.3rem;
+  color: #d81921;
+}
+
+.site-account--staff .site-account__icon {
+  color: #4338ca;
+}
+
+.site-account__copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.site-account__name {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site-account__sub {
+  overflow: hidden;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: #94a3b8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site-account__sub.is-pending {
+  color: #b45309;
+}
+
+.site-account__chevron {
+  flex: none;
+  font-size: 1.15rem;
+  color: #94a3b8;
+  transition: transform 0.15s ease;
+}
+
+.site-account.is-open .site-account__chevron {
+  transform: rotate(180deg);
+}
+
+.site-account__menu {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  inset-inline-start: 0;
+  z-index: 70;
+  width: max(100%, 16rem);
+  padding: 0.45rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.14);
+}
+
+.site-account__menu[hidden],
+.site-account__backdrop[hidden] {
+  display: none;
+}
+
+.site-account__backdrop {
+  display: none;
+}
+
+.site-account__head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0.65rem 0.7rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.site-account__head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 0.8rem;
+  background: #fef2f2;
+  color: #d81921;
+  font-size: 1.35rem;
+}
+
+.site-account--staff .site-account__head-icon {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.site-account__head-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.site-account__head-copy strong {
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 800;
+  color: #0f172a;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site-account__head-copy span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.site-account__close {
+  display: none;
+}
+
+.site-account__note {
+  margin: 0 0.35rem 0.3rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #92400e;
+  background: #fffbeb;
+}
+
+.site-account__link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.7rem 0.7rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #334155;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.site-account__link .material-symbols-outlined {
+  font-size: 1.2rem;
+  color: #94a3b8;
+}
+
+.site-account__link:hover,
+.site-account__link:focus-visible {
+  background: #f8fafc;
+  color: #d81921;
+  outline: none;
+}
+
+.site-account__link:hover .material-symbols-outlined {
+  color: #d81921;
+}
+
+.site-account__link--danger {
+  color: #b91c1c;
+}
+
+.site-account__link--danger:hover {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+/* Phones: the menu is a bottom sheet so the header chip and the dock's «حسابي» open the same thing. */
+@media (max-width: 639px) {
+  .site-account__backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgba(15, 23, 42, 0.42);
+  }
+
+  .site-account__menu {
+    position: fixed;
+    top: auto;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 91;
+    width: auto;
+    max-height: 80vh;
+    overflow-y: auto;
+    padding: 0.6rem 0.7rem calc(0.9rem + env(safe-area-inset-bottom));
+    border-radius: 1.25rem 1.25rem 0 0;
+    box-shadow: 0 -18px 40px rgba(15, 23, 42, 0.2);
+  }
+
+  .site-account__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 0;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
+  }
+
+  .site-account__link {
+    padding-block: 0.85rem;
+    font-size: 0.9375rem;
+  }
+
+  html.site-account-sheet-open,
+  html.site-account-sheet-open body {
+    overflow: hidden;
+  }
+}
+
+/* Mobile link row (pages without a bottom dock) */
+.site-header__mobile-nav {
+  grid-area: mnav;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 0.95rem;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+}
+
+@media (min-width: 1280px) {
+  .site-header__mobile-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  body.has-app-dock .site-header__mobile-nav {
+    display: none;
+  }
+}
+
+.site-header__mobile-nav-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  min-height: 2.4rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #64748b;
+  text-decoration: none;
+}
+
+.site-header__mobile-nav-link:hover {
+  color: #d81921;
+  background: #fff;
+}
+
+.site-header__mobile-nav-link.is-active {
+  color: #fff;
+  background: linear-gradient(135deg, #b9151c 0%, #d81921 100%);
+}
+
+.site-header__mobile-nav-link--store:not(.is-active) {
+  color: #991b1b;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid #fecaca;
+}
+
+.site-header__mobile-nav-icon {
+  font-size: 1.05rem;
+}
+
+.site-header__mobile-nav-label {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.site-staff-mode .site-header {
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04), inset 0 3px 0 0 #4338ca;
+}
+
+/* Currency toggle — available on all public pages */
+.store-currency-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.625rem;
+  overflow: hidden;
+  background: #fff;
+}
+
+.store-currency-toggle--drawer {
+  width: 100%;
+}
+
+.store-currency-toggle--drawer .store-currency-toggle__btn {
+  flex: 1;
+}
+
+.store-currency-toggle__btn {
+  min-width: 2.5rem;
+  height: 2.5rem;
+  padding: 0 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #64748b;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.store-currency-toggle__btn:hover {
+  background: #f8fafc;
+  color: #D81921;
+}
+
+.store-currency-toggle__btn.is-active {
+  background: #D81921;
+  color: #fff;
+}
+
+.store-currency-toggle__btn + .store-currency-toggle__btn {
+  border-right: 1px solid #e5e7eb;
+}
+
+
+@media (max-width: 639px) {
+  .site-header--compact .site-header__session,
+  .site-header--compact .site-header__currency {
+    display: none;
+  }
+
+  .site-header--compact .site-header__bar {
+    grid-template-areas: "brand tools";
+  }
+
+  .site-header--compact .site-header__brand-tagline {
+    display: none;
+  }
+}

@@ -33,8 +33,17 @@ final class CatalogService
             $facets[$key] = self::parseList($query[$key] ?? null);
         }
 
-        $isAvailable = self::parseBool($query['isAvailable'] ?? null);
-        $hasImage = self::parseBool($query['hasImage'] ?? null);
+        // الافتراضي: متوفر + يحوي صورة. إرسال قيمة فارغة يعني «الكل».
+        if (!array_key_exists('isAvailable', $query)) {
+            $isAvailable = true;
+        } else {
+            $isAvailable = self::parseBool($query['isAvailable'] ?? null);
+        }
+        if (!array_key_exists('hasImage', $query)) {
+            $hasImage = true;
+        } else {
+            $hasImage = self::parseBool($query['hasImage'] ?? null);
+        }
 
         $apiQuery = array_filter([
             'page' => $page,
@@ -78,6 +87,16 @@ final class CatalogService
                 continue;
             }
             $products[] = self::normalizeProduct($row);
+        }
+
+        // عند عرض الكل: المتوفر أولاً داخل الصفحة الحالية
+        if ($isAvailable === null) {
+            usort($products, static function (array $a, array $b): int {
+                $av = !empty($a['isAvailable']) ? 0 : 1;
+                $bv = !empty($b['isAvailable']) ? 0 : 1;
+
+                return $av <=> $bv;
+            });
         }
 
         $totalCount = (int) ($data['totalCount'] ?? $data['TotalCount'] ?? count($products));
