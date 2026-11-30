@@ -17,3 +17,8 @@ uploads/
 amine-api-token.json
 portal/storage/cache/pwa-build.json
 portal/storage/cache/pwa-build.json.*.tmp
+
+# Light Portal (LAN catalog on Amine host)
+light-portal/config.php
+light-portal/storage/*
+!light-portal/storage/.gitkeep
