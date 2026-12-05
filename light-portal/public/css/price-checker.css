@@ -397,9 +397,66 @@ body.pc-show-manual-entry .pc-barcode-form {
 }
 
 /* --- Product price cards: centered label + value stack --- */
-.pc-price-card__body {
-  text-align: center;
+.pc-prices-normal {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  flex: 1;
+  min-height: 0;
 }
+
+@media (min-width: 1024px) {
+  .pc-prices-normal {
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+  }
+}
+
+.pc-price-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 1.25rem;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.pc-price-card__body {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: clamp(0.65rem, 1.8vh, 1.25rem) clamp(0.75rem, 2vw, 1.25rem);
+  min-height: 0;
+  overflow: visible;
+}
+
+.pc-price-card__body--syp {
+  background: linear-gradient(160deg, rgba(216, 25, 33, 0.06), transparent 60%);
+}
+
+.pc-price-card__body--usd {
+  background: linear-gradient(160deg, rgba(0, 89, 144, 0.06), transparent 60%);
+}
+
+.pc-price-card__currency {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.7rem;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  color: #fff;
+  font-size: clamp(0.7rem, 1.6vh, 0.95rem);
+  font-weight: 800;
+}
+
+.pc-price-card__currency--syp { background: #d81921; }
+.pc-price-card__currency--usd { background: #005990; }
 
 .pc-price-stack {
   display: flex;
@@ -409,37 +466,42 @@ body.pc-show-manual-entry .pc-barcode-form {
   text-align: center;
   width: 100%;
   max-width: 100%;
-  gap: 0.35rem;
+  gap: 0.2rem;
+  min-width: 0;
 }
 
 .pc-price-stack__label {
   margin: 0;
-  font-size: clamp(1.05rem, 2.4vw, 1.45rem);
+  font-size: clamp(0.85rem, 1.8vh + 0.4vw, 1.25rem);
   font-weight: 800;
   color: #5d3f3c;
   line-height: 1.2;
 }
 
 .pc-price-stack__value {
-  font-size: clamp(2.75rem, 8vw, 5.5rem);
+  font-size: clamp(1.55rem, 4.2vh + 1.2vw, 4.5rem);
   font-weight: 900;
-  line-height: 1.05;
+  line-height: 1.12;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .pc-price-stack__value--footer {
-  font-size: clamp(1.75rem, 4.5vw, 3rem);
+  font-size: clamp(1.15rem, 2.8vh + 0.8vw, 2.5rem);
+  line-height: 1.15;
 }
 
 .pc-price-stack__old {
   margin: 0;
-  font-size: clamp(1.15rem, 2.8vw, 1.65rem);
+  font-size: clamp(0.9rem, 1.8vh + 0.5vw, 1.45rem);
   font-weight: 700;
   color: #9ca3af;
   text-decoration: line-through;
   text-decoration-thickness: 2px;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 
 .pc-price-stack__old--dark {
@@ -448,7 +510,94 @@ body.pc-show-manual-entry .pc-barcode-form {
 }
 
 .pc-price-card__footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
   text-align: center;
+  padding: clamp(0.55rem, 1.4vh, 1rem) 0.75rem;
+  background: #18181b;
+}
+
+.pc-price-card__footer-label {
+  color: #a1a1aa;
+  font-size: clamp(0.8rem, 1.5vh + 0.3vw, 1.15rem);
+  font-weight: 700;
+}
+
+.pc-meta-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.pc-meta-row:has(#product-stock-card:not([hidden])) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pc-meta-card {
+  display: flex;
+  align-items: center;
+  padding: 0.75rem 0.9rem;
+  border-radius: 1rem;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+  min-width: 0;
+}
+
+.pc-meta-card--stock {
+  background: #d81921;
+  border-color: #d81921;
+  color: #fff;
+}
+
+.pc-meta-card__label {
+  margin: 0;
+  font-size: clamp(0.8rem, 1.5vh, 1.05rem);
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.pc-meta-card--stock .pc-meta-card__label {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.pc-meta-card__value {
+  margin: 0.1rem 0 0;
+  font-size: clamp(1.05rem, 2.4vh, 1.75rem);
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .pc-meta-row,
+  .pc-meta-row:has(#product-stock-card:not([hidden])) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pc-info-btn {
+    grid-column: 1 / -1;
+  }
+  #product-stock-card:not([hidden]) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-height: 760px) {
+  .pc-product-image-frame {
+    min-height: 120px;
+    max-height: 180px;
+  }
+  .pc-price-stack__value {
+    font-size: clamp(1.35rem, 3.4vh + 0.8vw, 2.6rem);
+  }
+  .pc-price-stack__value--footer {
+    font-size: clamp(1rem, 2.4vh + 0.6vw, 1.7rem);
+  }
 }
 
 /* --- Compact offer strip (subtle, not full-screen) --- */
@@ -909,11 +1058,6 @@ body.pc-show-manual-entry .pc-barcode-form {
   color: #be123c;
 }
 
-@media (max-width: 640px) {
-  #product-meta-row {
-    grid-template-columns: 1fr 1fr;
-  }
-  .pc-info-btn {
-    grid-column: 1 / -1;
-  }
+.pc-info-btn {
+  min-height: 3.5rem;
 }

@@ -208,33 +208,33 @@ $showProductImage = $showProductImage ?? true;
             <div id="product-image-empty" class="pc-product-image-empty">لا توجد صورة</div>
           </div>
         </div>
-        <div id="product-prices-normal" class="pc-prices-normal grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-8 flex-1 min-h-0">
-        <div id="price-card-sp" class="pc-price-card pc-price-card--syp bg-white rounded-3xl shadow-xl border flex flex-col overflow-hidden">
-          <div class="pc-price-card__body flex-1 flex flex-col items-center justify-center p-5 md:p-6 bg-gradient-to-br from-primary/5 to-transparent relative min-h-[180px]">
-            <span class="pc-price-card__currency absolute top-4 right-6 bg-primary text-white px-5 py-1.5 font-extrabold text-lg rounded-full">SYP</span>
+        <div id="product-prices-normal" class="pc-prices-normal">
+        <div id="price-card-sp" class="pc-price-card pc-price-card--syp">
+          <div class="pc-price-card__body pc-price-card__body--syp">
+            <span class="pc-price-card__currency pc-price-card__currency--syp">SYP</span>
             <div class="pc-price-stack">
               <p class="pc-price-stack__label">سعر القطعة</p>
               <p id="price-sp-unit-old" class="pc-price-stack__old hidden"></p>
               <div id="price-sp-unit" class="pc-price-stack__value text-primary">0</div>
             </div>
           </div>
-          <div class="pc-price-card__footer bg-zinc-900 p-5 flex flex-col items-center justify-center gap-1 text-center">
-            <span class="text-zinc-400 text-lg md:text-xl font-bold">سعر الطرد</span>
+          <div class="pc-price-card__footer">
+            <span class="pc-price-card__footer-label">سعر الطرد</span>
             <p id="price-sp-box-old" class="pc-price-stack__old pc-price-stack__old--dark hidden"></p>
             <div id="price-sp-box" class="pc-price-stack__value pc-price-stack__value--footer text-white">0</div>
           </div>
         </div>
-        <div id="price-card-usd" class="pc-price-card pc-price-card--usd bg-white rounded-3xl shadow-xl border flex flex-col overflow-hidden">
-          <div class="pc-price-card__body flex-1 flex flex-col items-center justify-center p-5 md:p-6 bg-gradient-to-br from-tertiary/5 to-transparent relative min-h-[180px]">
-            <span class="pc-price-card__currency absolute top-4 right-6 bg-tertiary text-white px-5 py-1.5 font-extrabold text-lg rounded-full">USD</span>
+        <div id="price-card-usd" class="pc-price-card pc-price-card--usd">
+          <div class="pc-price-card__body pc-price-card__body--usd">
+            <span class="pc-price-card__currency pc-price-card__currency--usd">USD</span>
             <div class="pc-price-stack">
               <p class="pc-price-stack__label">سعر القطعة</p>
               <p id="price-usd-unit-old" class="pc-price-stack__old hidden"></p>
               <div id="price-usd-unit" class="pc-price-stack__value text-tertiary">$0.00</div>
             </div>
           </div>
-          <div class="pc-price-card__footer bg-zinc-900 p-5 flex flex-col items-center justify-center gap-1 text-center">
-            <span class="text-zinc-500 text-lg md:text-xl font-bold">سعر الطرد</span>
+          <div class="pc-price-card__footer">
+            <span class="pc-price-card__footer-label">سعر الطرد</span>
             <p id="price-usd-box-old" class="pc-price-stack__old pc-price-stack__old--dark hidden"></p>
             <div id="price-usd-box" class="pc-price-stack__value pc-price-stack__value--footer text-white">$0.00</div>
           </div>
@@ -242,12 +242,12 @@ $showProductImage = $showProductImage ?? true;
       </div>
       </div>
 
-      <div id="product-meta-row" class="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-6 shrink-0">
-        <div class="bg-white rounded-2xl shadow-lg border flex items-center px-4 md:px-8 py-4 gap-4">
-          <div><p class="text-zinc-400 text-base md:text-xl font-bold">تعبئة الطرد</p><p id="pcs-per-box" class="text-2xl md:text-4xl font-extrabold">0</p></div>
+      <div id="product-meta-row" class="pc-meta-row">
+        <div class="pc-meta-card">
+          <div><p class="pc-meta-card__label">تعبئة الطرد</p><p id="pcs-per-box" class="pc-meta-card__value">0</p></div>
         </div>
-        <div class="bg-primary rounded-2xl shadow-lg flex items-center px-4 md:px-8 py-4 gap-4 text-white">
-          <div><p class="text-white/70 text-base md:text-xl font-bold">المخزون</p><p id="available-qty" class="text-2xl md:text-4xl font-extrabold">0</p></div>
+        <div id="product-stock-card" class="pc-meta-card pc-meta-card--stock" hidden>
+          <div><p class="pc-meta-card__label">المخزون</p><p id="available-qty" class="pc-meta-card__value">0</p></div>
         </div>
         <button type="button" id="product-info-btn" class="pc-info-btn" hidden>
           <span class="pc-info-btn__icon" aria-hidden="true">ℹ</span>

@@ -131,8 +131,24 @@
     clearBarcodeInput();
     scanBuffer = '';
     updateScanPreview('');
+    // مسح نفس الباركود مرتين أثناء عرض المنتج → إظهار المخزون / المستودعات
+    if (activeState === 'product' && currentMaterial && trimmed === lastBarcode) {
+      revealStock();
+      openWarehouseModal();
+      return;
+    }
     if (activeState === 'product') clearInterval(timerInterval);
     loadByBarcode(trimmed);
+  }
+
+  function hideStock() {
+    const card = $('product-stock-card');
+    if (card) card.hidden = true;
+  }
+
+  function revealStock() {
+    const card = $('product-stock-card');
+    if (card) card.hidden = false;
   }
 
   function updateScanPreview(v) {
@@ -265,6 +281,7 @@
     }
     const infoBtn = $('product-info-btn');
     if (infoBtn) infoBtn.hidden = !m.materialGuid;
+    hideStock();
     setProductImage(m);
     const spUnit = $('price-sp-unit');
     if (spUnit) spUnit.textContent = formatNumber(unitSp, 0);
@@ -340,6 +357,7 @@
   function openWarehouseModal() {
     const modal = $('warehouse-modal');
     if (!modal || !currentMaterial?.materialGuid) return;
+    revealStock();
     pauseCountdown();
     modal.hidden = false;
     modal.classList.remove('is-hidden');
@@ -456,6 +474,7 @@
     const infoBtn = $('product-info-btn');
     if (infoBtn) infoBtn.hidden = true;
     currentMaterial = null;
+    hideStock();
     setProductImage({ imageUrl: '', name: '', showImage: SHOW_PRODUCT_IMAGE });
     startProductCountdown(DISPLAY_SECONDS + 3);
   }
