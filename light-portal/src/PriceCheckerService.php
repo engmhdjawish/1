@@ -1,0 +1,393 @@
+<?php
+
+declare(strict_types=1);
+
+namespace LightPortal;
+
+/**
+ * LAN price-checker: barcode lookup + slideshow via Amine,
+ * scoped by local XML warehouse settings.
+ */
+final class PriceCheckerService
+{
+    private const BARCODE_CACHE_TTL = 120;
+    private const BARCODE_CACHE_MAX = 400;
+    private const SLIDESHOW_CACHE_TTL = 300;
+
+    /** @var array<string, array{exp: int, data: array<string, mixed>}> */
+    private static array $barcodeMemory = [];
+
+    /** @return array<string, mixed> */
+    public static function config(): array
+    {
+        $all = LocalSettingsStore::all();
+        $pc = is_array($all['price_checker'] ?? null) ? $all['price_checker'] : [];
+        $storeGuids = LocalSettingsStore::storeGuids();
+
+        return [
+            'enabled' => array_key_exists('enabled', $pc) ? (bool) $pc['enabled'] : true,
+            'page_title_ar' => trim((string) ($pc['page_title_ar'] ?? 'فاحص الأسعار')) ?: 'فاحص الأسعار',
+            'display_seconds' => self::clampInt((int) ($pc['display_seconds'] ?? 5), 2, 120, 5),
+            'error_display_seconds' => self::clampInt((int) ($pc['error_display_seconds'] ?? 5), 2, 60, 5),
+            'slideshow_enabled' => array_key_exists('slideshow_enabled', $pc) ? (bool) $pc['slideshow_enabled'] : true,
+            'slideshow_count' => self::clampInt((int) ($pc['slideshow_count'] ?? 5), 1, 20, 5),
+            'slideshow_interval_ms' => self::clampInt((int) ($pc['slideshow_interval_ms'] ?? 20000), 3000, 120000, 20000),
+            'slideshow_show_price' => array_key_exists('slideshow_show_price', $pc) ? (bool) $pc['slideshow_show_price'] : true,
+            'show_product_image' => array_key_exists('show_product_image', $pc) ? (bool) $pc['show_product_image'] : true,
+            'store_guids' => $storeGuids,
+        ];
+    }
+
+    public static function siteName(): string
+    {
+        return trim((string) light_config('app_name', 'جاويش — كتالوج المعرض')) ?: 'جاويش';
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function lookupBarcode(string $barcode): ?array
+    {
+        $barcode = trim($barcode);
+        if ($barcode === '') {
+            return null;
+        }
+
+        $storesKey = implode(',', LocalSettingsStore::storeGuids());
+        $cacheKey = hash('sha256', 'lp-pc|v2|' . strtolower($barcode) . '|' . $storesKey);
+        $cached = self::readBarcodeCache($cacheKey);
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        $material = self::fetchMaterialByBarcode($barcode);
+        if ($material === null) {
+            return null;
+        }
+
+        $result = self::mapLookupMaterial($material);
+        self::writeBarcodeCache($cacheKey, $result);
+
+        return $result;
+    }
+
+    public static function warmConnection(): void
+    {
+        AmineClient::get('/api/materials', self::withStoreScope([
+            'page' => 1,
+            'pageSize' => 1,
+            'includeTotalCount' => 'false',
+        ]), 12);
+    }
+
+    /**
+     * @param list<string> $excludeImageGuids
+     * @return list<array<string, mixed>>
+     */
+    public static function slideshowItems(bool $forceRefresh = false, array $excludeImageGuids = []): array
+    {
+        $config = self::config();
+        if (!(bool) $config['slideshow_enabled']) {
+            return [];
+        }
+
+        $count = (int) $config['slideshow_count'];
+        $pool = self::loadSlideshowPool($forceRefresh);
+        if ($pool === []) {
+            return [];
+        }
+
+        $exclude = [];
+        foreach ($excludeImageGuids as $guid) {
+            $guid = strtolower(trim((string) $guid));
+            if ($guid !== '') {
+                $exclude[$guid] = true;
+            }
+        }
+
+        $filtered = [];
+        foreach ($pool as $item) {
+            $guid = strtolower((string) ($item['imageGuid'] ?? ''));
+            if ($guid !== '' && isset($exclude[$guid])) {
+                continue;
+            }
+            $filtered[] = $item;
+        }
+        if ($filtered === []) {
+            $filtered = $pool;
+        }
+
+        shuffle($filtered);
+
+        return array_slice($filtered, 0, $count);
+    }
+
+    public static function clearCaches(): void
+    {
+        self::$barcodeMemory = [];
+        foreach (['cache/price-checker-barcodes.json', 'cache/price-checker-slideshow.json'] as $relative) {
+            $path = light_storage_path($relative);
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+    }
+
+    /**
+     * @param array<string, scalar|null> $query
+     * @return array<string, scalar|null>
+     */
+    public static function withStoreScope(array $query): array
+    {
+        $storeGuids = LocalSettingsStore::storeGuids();
+        if ($storeGuids !== []) {
+            $query['storeGuids'] = implode(',', $storeGuids);
+        }
+
+        return $query;
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function fetchMaterialByBarcode(string $barcode): ?array
+    {
+        foreach ([3, 12] as $pageSize) {
+            $response = AmineClient::get('/api/materials', self::withStoreScope([
+                'keyword' => $barcode,
+                'page' => 1,
+                'pageSize' => $pageSize,
+                'includeTotalCount' => 'false',
+            ]), 12);
+
+            if (!($response['ok'] ?? false)) {
+                $message = is_array($response['data'] ?? null)
+                    ? (string) (($response['data']['message'] ?? $response['data']['title'] ?? $response['error'] ?? '') ?: 'فشل جلب المواد')
+                    : (string) ($response['error'] ?? 'فشل جلب المواد');
+                throw new \RuntimeException($message);
+            }
+
+            $items = is_array($response['data']['items'] ?? null) ? $response['data']['items'] : [];
+            $material = self::pickMaterial($items, $barcode);
+            if ($material !== null) {
+                return $material;
+            }
+            if ($items === []) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /** @param list<mixed> $items */
+    private static function pickMaterial(array $items, string $barcode): ?array
+    {
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            foreach (['barcode', 'barCode', 'barCode2', 'barCode3', 'materialCode', 'code'] as $field) {
+                $value = trim((string) ($item[$field] ?? ''));
+                if ($value !== '' && strcasecmp($value, $barcode) === 0) {
+                    return $item;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** @param array<string, mixed> $material @return array<string, mixed> */
+    private static function mapLookupMaterial(array $material): array
+    {
+        $perBox = self::firstPositiveFloat($material, [
+            'packageConversionFactor', 'PackageConversionFactor', 'pcsPerBox', 'PcsPerBox',
+        ], 1.0);
+        $qty = self::firstFloat($material, ['warehouseQuantity', 'WarehouseQuantity'], 0.0);
+        $unitSp = self::firstFloat($material, ['unitSalePriceSyp', 'UnitSalePriceSyp'], 0.0);
+        $unitUsd = self::firstFloat($material, ['unitSalePriceUsd', 'UnitSalePriceUsd'], 0.0);
+        $name = trim((string) ($material['name'] ?? $material['Name'] ?? '')) ?: 'مادة';
+        $imageGuid = trim((string) (
+            $material['productImageGuid']
+            ?? $material['ProductImageGuid']
+            ?? $material['pictureGuid']
+            ?? $material['PictureGuid']
+            ?? ''
+        ));
+        if ($imageGuid === '00000000-0000-0000-0000-000000000000') {
+            $imageGuid = '';
+        }
+
+        $config = self::config();
+        $showImage = (bool) ($config['show_product_image'] ?? true);
+
+        return [
+            'name' => $name,
+            'salePrice_SP' => $unitSp,
+            'salePrice_Usd' => $unitUsd,
+            'pcsPerBox' => $perBox,
+            'availableQuantity' => $qty,
+            'availableQunatity' => $qty,
+            'hasOffer' => false,
+            'imageGuid' => $imageGuid,
+            'imageUrl' => ($showImage && $imageGuid !== '')
+                ? ('image.php?id=' . rawurlencode($imageGuid) . '&thumb=0')
+                : '',
+            'showImage' => $showImage,
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function loadSlideshowPool(bool $forceRefresh): array
+    {
+        $storesKey = implode(',', LocalSettingsStore::storeGuids());
+        $path = light_storage_path('cache/price-checker-slideshow.json');
+        if (!$forceRefresh && is_readable($path)) {
+            $raw = file_get_contents($path);
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            if (is_array($decoded)
+                && isset($decoded['exp'], $decoded['items'], $decoded['stores'])
+                && (int) $decoded['exp'] >= time()
+                && (string) $decoded['stores'] === $storesKey
+                && is_array($decoded['items'])
+            ) {
+                return $decoded['items'];
+            }
+        }
+
+        $response = AmineClient::get('/api/materials', self::withStoreScope([
+            'page' => 1,
+            'pageSize' => 80,
+            'hasImage' => 'true',
+            'isAvailable' => 'true',
+            'sort' => 'number:asc',
+            'includeTotalCount' => 'false',
+        ]), 25);
+
+        $items = [];
+        if (($response['ok'] ?? false) && is_array($response['data']['items'] ?? null)) {
+            foreach ($response['data']['items'] as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $imageGuid = trim((string) (
+                    $row['productImageGuid']
+                    ?? $row['ProductImageGuid']
+                    ?? $row['pictureGuid']
+                    ?? ''
+                ));
+                if ($imageGuid === '' || $imageGuid === '00000000-0000-0000-0000-000000000000') {
+                    continue;
+                }
+                $items[] = [
+                    'imageGuid' => $imageGuid,
+                    'name' => trim((string) ($row['name'] ?? $row['Name'] ?? '')),
+                    'manufacturer' => trim((string) ($row['manufacturer'] ?? $row['Manufacturer'] ?? '')),
+                    'image' => 'image.php?id=' . rawurlencode($imageGuid) . '&thumb=1',
+                    'priceSp' => self::firstFloat($row, ['unitSalePriceSyp', 'UnitSalePriceSyp'], 0.0),
+                    'priceUsd' => self::firstFloat($row, ['unitSalePriceUsd', 'UnitSalePriceUsd'], 0.0),
+                    'isOfferPrice' => false,
+                ];
+            }
+        }
+
+        $dir = dirname($path);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        @file_put_contents($path, json_encode([
+            'exp' => time() + self::SLIDESHOW_CACHE_TTL,
+            'stores' => $storesKey,
+            'items' => $items,
+        ], JSON_UNESCAPED_UNICODE));
+
+        return $items;
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function readBarcodeCache(string $cacheKey): ?array
+    {
+        $now = time();
+        if (isset(self::$barcodeMemory[$cacheKey]) && self::$barcodeMemory[$cacheKey]['exp'] >= $now) {
+            return self::$barcodeMemory[$cacheKey]['data'];
+        }
+
+        $path = light_storage_path('cache/price-checker-barcodes.json');
+        if (!is_readable($path)) {
+            return null;
+        }
+        $raw = file_get_contents($path);
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($decoded) || !isset($decoded[$cacheKey]) || !is_array($decoded[$cacheKey])) {
+            return null;
+        }
+        $entry = $decoded[$cacheKey];
+        if ((int) ($entry['exp'] ?? 0) < $now || !is_array($entry['data'] ?? null)) {
+            return null;
+        }
+        self::$barcodeMemory[$cacheKey] = ['exp' => (int) $entry['exp'], 'data' => $entry['data']];
+
+        return $entry['data'];
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function writeBarcodeCache(string $cacheKey, array $data): void
+    {
+        $exp = time() + self::BARCODE_CACHE_TTL;
+        self::$barcodeMemory[$cacheKey] = ['exp' => $exp, 'data' => $data];
+
+        $path = light_storage_path('cache/price-checker-barcodes.json');
+        $decoded = [];
+        if (is_readable($path)) {
+            $raw = file_get_contents($path);
+            $parsed = is_string($raw) ? json_decode($raw, true) : null;
+            if (is_array($parsed)) {
+                $decoded = $parsed;
+            }
+        }
+        $now = time();
+        foreach ($decoded as $key => $entry) {
+            if (!is_array($entry) || (int) ($entry['exp'] ?? 0) < $now) {
+                unset($decoded[$key]);
+            }
+        }
+        $decoded[$cacheKey] = ['exp' => $exp, 'data' => $data];
+        if (count($decoded) > self::BARCODE_CACHE_MAX) {
+            $decoded = array_slice($decoded, -self::BARCODE_CACHE_MAX, null, true);
+        }
+        $dir = dirname($path);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        @file_put_contents($path, json_encode($decoded, JSON_UNESCAPED_UNICODE));
+    }
+
+    private static function clampInt(int $value, int $min, int $max, int $fallback): int
+    {
+        if ($value < $min || $value > $max) {
+            return $fallback;
+        }
+
+        return $value;
+    }
+
+    /** @param array<string, mixed> $row @param list<string> $keys */
+    private static function firstFloat(array $row, array $keys, float $default): float
+    {
+        foreach ($keys as $key) {
+            if (!array_key_exists($key, $row) || $row[$key] === null || $row[$key] === '') {
+                continue;
+            }
+            if (is_numeric($row[$key])) {
+                return (float) $row[$key];
+            }
+        }
+
+        return $default;
+    }
+
+    /** @param array<string, mixed> $row @param list<string> $keys */
+    private static function firstPositiveFloat(array $row, array $keys, float $default): float
+    {
+        $value = self::firstFloat($row, $keys, $default);
+
+        return $value > 0 ? $value : $default;
+    }
+}
