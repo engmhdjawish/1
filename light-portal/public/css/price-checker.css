@@ -331,6 +331,9 @@ body { font-family: Manrope, sans-serif; user-select: none; margin: 0; }
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+  pointer-events: auto;
+  position: relative;
+  z-index: 32;
 }
 
 .pc-barcode-form__label {
