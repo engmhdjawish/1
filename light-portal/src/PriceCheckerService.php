@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace LightPortal;
 
 /**
- * LAN price-checker: barcode lookup + simple slideshow via Amine only.
- * No portal DB, IP allowlist, or special offers.
+ * LAN price-checker: barcode lookup + slideshow via Amine,
+ * scoped by local XML warehouse settings.
  */
 final class PriceCheckerService
 {
@@ -20,10 +20,9 @@ final class PriceCheckerService
     /** @return array<string, mixed> */
     public static function config(): array
     {
-        $pc = light_config('price_checker', []);
-        if (!is_array($pc)) {
-            $pc = [];
-        }
+        $all = LocalSettingsStore::all();
+        $pc = is_array($all['price_checker'] ?? null) ? $all['price_checker'] : [];
+        $storeGuids = LocalSettingsStore::storeGuids();
 
         return [
             'enabled' => array_key_exists('enabled', $pc) ? (bool) $pc['enabled'] : true,
@@ -34,6 +33,8 @@ final class PriceCheckerService
             'slideshow_count' => self::clampInt((int) ($pc['slideshow_count'] ?? 5), 1, 20, 5),
             'slideshow_interval_ms' => self::clampInt((int) ($pc['slideshow_interval_ms'] ?? 20000), 3000, 120000, 20000),
             'slideshow_show_price' => array_key_exists('slideshow_show_price', $pc) ? (bool) $pc['slideshow_show_price'] : true,
+            'show_product_image' => array_key_exists('show_product_image', $pc) ? (bool) $pc['show_product_image'] : true,
+            'store_guids' => $storeGuids,
         ];
     }
 
@@ -50,7 +51,8 @@ final class PriceCheckerService
             return null;
         }
 
-        $cacheKey = hash('sha256', 'lp-pc|' . strtolower($barcode));
+        $storesKey = implode(',', LocalSettingsStore::storeGuids());
+        $cacheKey = hash('sha256', 'lp-pc|v2|' . strtolower($barcode) . '|' . $storesKey);
         $cached = self::readBarcodeCache($cacheKey);
         if ($cached !== null) {
             return $cached;
@@ -69,11 +71,11 @@ final class PriceCheckerService
 
     public static function warmConnection(): void
     {
-        AmineClient::get('/api/materials', [
+        AmineClient::get('/api/materials', self::withStoreScope([
             'page' => 1,
             'pageSize' => 1,
             'includeTotalCount' => 'false',
-        ], 12);
+        ]), 12);
     }
 
     /**
@@ -118,16 +120,41 @@ final class PriceCheckerService
         return array_slice($filtered, 0, $count);
     }
 
+    public static function clearCaches(): void
+    {
+        self::$barcodeMemory = [];
+        foreach (['cache/price-checker-barcodes.json', 'cache/price-checker-slideshow.json'] as $relative) {
+            $path = light_storage_path($relative);
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+    }
+
+    /**
+     * @param array<string, scalar|null> $query
+     * @return array<string, scalar|null>
+     */
+    public static function withStoreScope(array $query): array
+    {
+        $storeGuids = LocalSettingsStore::storeGuids();
+        if ($storeGuids !== []) {
+            $query['storeGuids'] = implode(',', $storeGuids);
+        }
+
+        return $query;
+    }
+
     /** @return array<string, mixed>|null */
     private static function fetchMaterialByBarcode(string $barcode): ?array
     {
         foreach ([3, 12] as $pageSize) {
-            $response = AmineClient::get('/api/materials', [
+            $response = AmineClient::get('/api/materials', self::withStoreScope([
                 'keyword' => $barcode,
                 'page' => 1,
                 'pageSize' => $pageSize,
                 'includeTotalCount' => 'false',
-            ], 12);
+            ]), 12);
 
             if (!($response['ok'] ?? false)) {
                 $message = is_array($response['data'] ?? null)
@@ -177,6 +204,19 @@ final class PriceCheckerService
         $unitSp = self::firstFloat($material, ['unitSalePriceSyp', 'UnitSalePriceSyp'], 0.0);
         $unitUsd = self::firstFloat($material, ['unitSalePriceUsd', 'UnitSalePriceUsd'], 0.0);
         $name = trim((string) ($material['name'] ?? $material['Name'] ?? '')) ?: 'مادة';
+        $imageGuid = trim((string) (
+            $material['productImageGuid']
+            ?? $material['ProductImageGuid']
+            ?? $material['pictureGuid']
+            ?? $material['PictureGuid']
+            ?? ''
+        ));
+        if ($imageGuid === '00000000-0000-0000-0000-000000000000') {
+            $imageGuid = '';
+        }
+
+        $config = self::config();
+        $showImage = (bool) ($config['show_product_image'] ?? true);
 
         return [
             'name' => $name,
@@ -186,33 +226,40 @@ final class PriceCheckerService
             'availableQuantity' => $qty,
             'availableQunatity' => $qty,
             'hasOffer' => false,
+            'imageGuid' => $imageGuid,
+            'imageUrl' => ($showImage && $imageGuid !== '')
+                ? ('image.php?id=' . rawurlencode($imageGuid) . '&thumb=0')
+                : '',
+            'showImage' => $showImage,
         ];
     }
 
     /** @return list<array<string, mixed>> */
     private static function loadSlideshowPool(bool $forceRefresh): array
     {
+        $storesKey = implode(',', LocalSettingsStore::storeGuids());
         $path = light_storage_path('cache/price-checker-slideshow.json');
         if (!$forceRefresh && is_readable($path)) {
             $raw = file_get_contents($path);
             $decoded = is_string($raw) ? json_decode($raw, true) : null;
             if (is_array($decoded)
-                && isset($decoded['exp'], $decoded['items'])
+                && isset($decoded['exp'], $decoded['items'], $decoded['stores'])
                 && (int) $decoded['exp'] >= time()
+                && (string) $decoded['stores'] === $storesKey
                 && is_array($decoded['items'])
             ) {
                 return $decoded['items'];
             }
         }
 
-        $response = AmineClient::get('/api/materials', [
+        $response = AmineClient::get('/api/materials', self::withStoreScope([
             'page' => 1,
             'pageSize' => 80,
             'hasImage' => 'true',
             'isAvailable' => 'true',
             'sort' => 'number:asc',
             'includeTotalCount' => 'false',
-        ], 25);
+        ]), 25);
 
         $items = [];
         if (($response['ok'] ?? false) && is_array($response['data']['items'] ?? null)) {
@@ -247,6 +294,7 @@ final class PriceCheckerService
         }
         @file_put_contents($path, json_encode([
             'exp' => time() + self::SLIDESHOW_CACHE_TTL,
+            'stores' => $storesKey,
             'items' => $items,
         ], JSON_UNESCAPED_UNICODE));
 

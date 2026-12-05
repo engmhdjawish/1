@@ -97,6 +97,14 @@ $content = ob_get_clean();
         >
           <span class="material-symbols-outlined" aria-hidden="true">barcode_scanner</span>
         </a>
+        <a
+          href="price-checker-settings.php"
+          class="site-header__icon-btn"
+          title="إعدادات فاحص الأسعار"
+          aria-label="إعدادات فاحص الأسعار"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">settings</span>
+        </a>
         <button
           type="button"
           class="site-header__icon-btn site-header__icon-btn--cart"

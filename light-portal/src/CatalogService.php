@@ -45,6 +45,7 @@ final class CatalogService
             $hasImage = self::parseBool($query['hasImage'] ?? null);
         }
 
+        $storeGuids = LocalSettingsStore::storeGuids();
         $apiQuery = array_filter([
             'page' => $page,
             'pageSize' => $pageSize,
@@ -55,6 +56,7 @@ final class CatalogService
             'ageCategories' => $facets['ageCategories'] !== [] ? implode(',', $facets['ageCategories']) : null,
             'sizeRanges' => $facets['sizeRanges'] !== [] ? implode(',', $facets['sizeRanges']) : null,
             'countryOfOrigins' => $facets['countryOfOrigins'] !== [] ? implode(',', $facets['countryOfOrigins']) : null,
+            'storeGuids' => $storeGuids !== [] ? implode(',', $storeGuids) : null,
             'isAvailable' => $isAvailable === null ? null : ($isAvailable ? 'true' : 'false'),
             'hasImage' => $hasImage === null ? null : ($hasImage ? 'true' : 'false'),
             'includeResultFilters' => 'true',

@@ -11,8 +11,12 @@ declare(strict_types=1);
 /** @var int $promoInterval */
 /** @var bool $promoShowPrice */
 /** @var bool $slideshowEnabled */
+/** @var bool $showProductImage */
 /** @var string $catalogUrl */
+/** @var string $settingsUrl */
 $catalogUrl = $catalogUrl ?? 'store.php';
+$settingsUrl = $settingsUrl ?? 'price-checker-settings.php';
+$showProductImage = $showProductImage ?? true;
 ?>
 <!DOCTYPE html>
 <html dir="rtl" lang="ar">
@@ -61,7 +65,12 @@ $catalogUrl = $catalogUrl ?? 'store.php';
           <?php else: ?>
             <span class="logo-text"><?= h($siteName) ?></span>
           <?php endif; ?>
-          <a href="<?= h($catalogUrl) ?>" class="lp-pc-catalog-link" title="كتالوج المعرض">الكتالوج</a>
+          <div class="lp-pc-header-links">
+            <a href="<?= h($catalogUrl) ?>" class="lp-pc-catalog-link" title="كتالوج المعرض">الكتالوج</a>
+            <a href="<?= h($settingsUrl) ?>" class="lp-pc-settings-btn" title="الإعدادات">
+              <span aria-hidden="true">⚙</span> إعدادات
+            </a>
+          </div>
         </div>
         <div id="clock" class="ss-clock tabular-nums"></div>
       </header>
@@ -189,7 +198,14 @@ $catalogUrl = $catalogUrl ?? 'store.php';
       </div>
     </div>
     <main id="product-main" class="pc-product-main flex-1 p-4 md:p-8 flex flex-col gap-4 md:gap-6 overflow-hidden bg-[#f0f2f5] min-h-0">
-      <div id="product-prices-normal" class="pc-prices-normal grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-8 flex-1 min-h-0">
+      <div id="product-result-layout" class="pc-result-layout<?= $showProductImage ? '' : ' pc-result-layout--no-image' ?>">
+        <div id="product-image-panel" class="pc-product-image-panel<?= $showProductImage ? '' : ' hidden' ?>">
+          <div class="pc-product-image-frame">
+            <img id="product-image" src="" alt="" class="pc-product-image is-empty" decoding="async" />
+            <div id="product-image-empty" class="pc-product-image-empty">لا توجد صورة</div>
+          </div>
+        </div>
+        <div id="product-prices-normal" class="pc-prices-normal grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-8 flex-1 min-h-0">
         <div id="price-card-sp" class="pc-price-card pc-price-card--syp bg-white rounded-3xl shadow-xl border flex flex-col overflow-hidden">
           <div class="pc-price-card__body flex-1 flex flex-col items-center justify-center p-5 md:p-6 bg-gradient-to-br from-primary/5 to-transparent relative min-h-[180px]">
             <span class="pc-price-card__currency absolute top-4 right-6 bg-primary text-white px-5 py-1.5 font-extrabold text-lg rounded-full">SYP</span>
@@ -221,6 +237,7 @@ $catalogUrl = $catalogUrl ?? 'store.php';
           </div>
         </div>
       </div>
+      </div>
 
       <div id="product-meta-row" class="grid grid-cols-2 gap-3 md:gap-6 shrink-0">
         <div class="bg-white rounded-2xl shadow-lg border flex items-center px-4 md:px-8 py-4 gap-4">
@@ -242,7 +259,8 @@ $catalogUrl = $catalogUrl ?? 'store.php';
       errorSeconds: <?= (int) $errorSec ?>,
       promoInterval: <?= (int) $promoInterval ?>,
       promoShowPrice: <?= $promoShowPrice ? 'true' : 'false' ?>,
-      slideshowEnabled: <?= $slideshowEnabled ? 'true' : 'false' ?>
+      slideshowEnabled: <?= $slideshowEnabled ? 'true' : 'false' ?>,
+      showProductImage: <?= $showProductImage ? 'true' : 'false' ?>
     };
   </script>
   <script src="assets/price-checker.js" defer></script>

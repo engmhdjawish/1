@@ -8,6 +8,7 @@
   const PROMO_INTERVAL = Number(cfg.promoInterval || 20000);
   const PROMO_SHOW_PRICE = cfg.promoShowPrice !== false;
   const SLIDESHOW_ENABLED = cfg.slideshowEnabled !== false;
+  const SHOW_PRODUCT_IMAGE = cfg.showProductImage !== false;
   const urlParams = new URLSearchParams(location.search);
   const MANUAL_ENTRY = urlParams.has('manual');
   const IS_MOBILE_UI = window.matchMedia('(max-width: 768px)').matches;
@@ -206,6 +207,36 @@
     setOldPrice($('price-usd-box-old'), oldBoxUsd, (v) => '$' + formatNumber(v, 2), oldBoxUsd > boxUsd + 0.0001);
   }
 
+  function setProductImage(m) {
+    const panel = $('product-image-panel');
+    const img = $('product-image');
+    const empty = $('product-image-empty');
+    const layout = $('product-result-layout');
+    const show = SHOW_PRODUCT_IMAGE && (m?.showImage !== false);
+    layout?.classList.toggle('pc-result-layout--no-image', !show);
+    panel?.classList.toggle('hidden', !show);
+    if (!show || !img) return;
+
+    const url = String(m.imageUrl || '').trim();
+    img.onload = () => {
+      img.classList.remove('is-empty');
+      empty?.classList.remove('is-visible');
+    };
+    img.onerror = () => {
+      img.removeAttribute('src');
+      img.classList.add('is-empty');
+      empty?.classList.add('is-visible');
+    };
+    if (!url) {
+      img.removeAttribute('src');
+      img.classList.add('is-empty');
+      empty?.classList.add('is-visible');
+      return;
+    }
+    img.alt = m.name || '';
+    img.src = url;
+  }
+
   function updateProductUI(m, barcode) {
     const qty = Number(m.availableQuantity ?? m.availableQunatity ?? 0);
     const perBox = Number(m.pcsPerBox || 1);
@@ -220,6 +251,7 @@
     }
     const barcodeEl = $('product-barcode');
     if (barcodeEl) barcodeEl.textContent = barcode;
+    setProductImage(m);
     const spUnit = $('price-sp-unit');
     if (spUnit) spUnit.textContent = formatNumber(unitSp, 0);
     const spBox = $('price-sp-box');
@@ -311,6 +343,7 @@
     $('state-product')?.classList.remove('pc-product--offer');
     $('price-card-sp')?.classList.remove('pc-price-card--offer');
     $('price-card-usd')?.classList.remove('pc-price-card--offer');
+    setProductImage({ imageUrl: '', name: '', showImage: SHOW_PRODUCT_IMAGE });
     startProductCountdown(DISPLAY_SECONDS + 3);
   }
 

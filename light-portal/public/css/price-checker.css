@@ -518,16 +518,104 @@ body.pc-show-manual-entry .pc-barcode-form {
   color: #005990;
 }
 
-.lp-pc-catalog-link {
-  display: inline-block;
-  margin-top: 0.35rem;
+.lp-pc-header-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.4rem;
+  align-items: center;
+}
+
+.lp-pc-catalog-link,
+.lp-pc-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   font-size: 0.8rem;
   font-weight: 700;
   color: #005990;
   text-decoration: none;
-  opacity: 0.85;
+  opacity: 0.9;
 }
-.lp-pc-catalog-link:hover {
+
+.lp-pc-settings-btn {
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 89, 144, 0.25);
+  background: rgba(0, 89, 144, 0.06);
+}
+
+.lp-pc-catalog-link:hover,
+.lp-pc-settings-btn:hover {
   opacity: 1;
   text-decoration: underline;
+}
+
+.pc-result-layout {
+  display: grid;
+  grid-template-columns: minmax(10rem, 0.9fr) minmax(0, 1.4fr);
+  gap: 1rem;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.pc-result-layout--no-image {
+  grid-template-columns: 1fr;
+}
+
+.pc-product-image-panel {
+  min-height: 0;
+}
+
+.pc-product-image-frame {
+  position: relative;
+  height: 100%;
+  min-height: 220px;
+  border-radius: 1.5rem;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pc-product-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #f8fafc;
+}
+
+.pc-product-image.is-empty {
+  display: none;
+}
+
+.pc-product-image-empty {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  font-weight: 800;
+  background: linear-gradient(180deg, #f8fafc, #eef2f7);
+}
+
+.pc-product-image-empty.is-visible {
+  display: flex;
+}
+
+@media (max-width: 900px) {
+  .pc-result-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .pc-product-image-frame {
+    min-height: 180px;
+    max-height: 240px;
+  }
 }
