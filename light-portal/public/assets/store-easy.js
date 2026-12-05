@@ -31,12 +31,23 @@
     }
   };
 
+  // Empty isAvailable/hasImage must stay in the query so the server does not
+  // re-apply its "available + with image" defaults.
+  const preserveEmptyKeys = new Set(['isAvailable', 'hasImage']);
+
   const urlFromBar = (form) => {
     const params = new URLSearchParams();
     new FormData(form).forEach((value, key) => {
       const text = String(value).trim();
-      if (text !== '') params.append(key, text);
+      if (text !== '' || preserveEmptyKeys.has(key)) {
+        params.append(key, text);
+      }
     });
+    // Prefer the checkbox value when both the empty sentinel and "1" are present.
+    if (params.getAll('isAvailable').includes('1')) {
+      params.delete('isAvailable');
+      params.set('isAvailable', '1');
+    }
     const query = params.toString();
     return storePath() + (query ? `?${query}` : '');
   };
@@ -236,6 +247,9 @@
     const kept = Array.from(url.searchParams.entries()).filter(([key, item]) => !matches(key) || (value !== null && item !== value));
     url.search = '';
     kept.forEach(([key, item]) => url.searchParams.append(key.replace(/\[\d+\]$/, '[]'), item));
+    if (preserveEmptyKeys.has(param)) {
+      url.searchParams.set(param, '');
+    }
 
     const bar = document.querySelector('[data-se-bar]');
     bar?.querySelectorAll('input').forEach((input) => {
@@ -246,10 +260,14 @@
         input.checked = false;
         input.closest('.se-opt')?.classList.remove('is-checked');
         input.closest('.se-toggle')?.classList.remove('is-on');
-      } else if (input.type === 'hidden') {
+      } else if (input.type === 'hidden' && !preserveEmptyKeys.has(name)) {
         input.remove();
       }
     });
+    if (param === 'hasImage') {
+      const select = bar?.querySelector('select[name="hasImage"]');
+      if (select instanceof HTMLSelectElement) select.value = '';
+    }
 
     const group = chip.closest('.se-chips');
     chip.remove();

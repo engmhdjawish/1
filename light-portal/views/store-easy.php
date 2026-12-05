@@ -54,12 +54,9 @@ foreach ($selectedFacets as $param => $values) {
         $stateParams[$param] = $values;
     }
 }
-if ($availabilityValue !== '') {
-    $stateParams['isAvailable'] = $availabilityValue;
-}
-if ($hasImageValue !== '') {
-    $stateParams['hasImage'] = $hasImageValue;
-}
+// Always carry these (including empty) so pagination / chips keep "all" instead of defaults.
+$stateParams['isAvailable'] = $availabilityValue;
+$stateParams['hasImage'] = $hasImageValue;
 if (array_key_exists('sort', $_GET) || $activeSort !== 'number:asc') {
     $stateParams['sort'] = $activeSort;
 }
@@ -144,43 +141,35 @@ if ($hasImageValue === '1') {
     $chips[] = ['text' => 'بلا صورة', 'icon' => 'hide_image', 'url' => store_url(array_merge($stateParams, ['hasImage' => ''])), 'param' => 'hasImage', 'value' => null];
 }
 
-$hiddenFormParams = $baseParams;
-foreach ($selectedFacets as $param => $values) {
-    if ($values !== []) {
-        $hiddenFormParams[$param] = $values;
-    }
-}
-if ($hasImageValue !== '') {
-    $hiddenFormParams['hasImage'] = $hasImageValue;
-}
+// Search form must carry current facets/filters. The se-bar form must NOT —
+// pills/checkboxes already own those fields (duplicate hiddens break uncheck).
+$searchCarryParams = $stateParams;
 
 $buildStoreUrl = static function (int $targetPage) use ($stateParams): string {
     $params = $stateParams;
     if ($targetPage > 1) {
         $params['page'] = (string) $targetPage;
+    } else {
+        unset($params['page']);
     }
 
     return store_url($params);
 };
 
 $cartQty = cart_qty_map();
-$clearAllUrl = store_url(array_filter([
-    'q' => '',
-    'isAvailable' => '',
-    'hasImage' => '',
-], static fn () => false) + ['isAvailable' => '', 'hasImage' => '']);
+$clearAllUrl = store_url(['isAvailable' => '', 'hasImage' => '']);
 ?>
 <div class="se store-lab">
   <section class="se-search" aria-label="البحث">
     <form class="hn-search" action="store.php" method="get" role="search" data-store-search>
-      <?php foreach ($hiddenFormParams as $key => $value): ?>
-        <?php if ($key === 'q') continue; ?>
+      <?php foreach ($searchCarryParams as $key => $value): ?>
+        <?php if ($key === 'q' || $key === 'page') continue; ?>
         <?php if (is_array($value)): ?>
           <?php foreach ($value as $item): ?>
             <input type="hidden" name="<?= h($key) ?>[]" value="<?= h((string) $item) ?>">
           <?php endforeach; ?>
         <?php else: ?>
-          <input type="hidden" name="<?= h($key) ?>" value="<?= h((string) $value) ?>">
+          <input type="hidden" name="<?= h((string) $key) ?>" value="<?= h((string) $value) ?>">
         <?php endif; ?>
       <?php endforeach; ?>
       <label class="hn-search__box">
@@ -201,15 +190,9 @@ $clearAllUrl = store_url(array_filter([
   >
     <?php if ($pillFacets !== [] || true): ?>
       <form class="se-bar" action="store.php" method="get" data-se-bar>
-        <?php foreach ($hiddenFormParams as $key => $value): ?>
-          <?php if (is_array($value)): ?>
-            <?php foreach ($value as $item): ?>
-              <input type="hidden" name="<?= h($key) ?>[]" value="<?= h((string) $item) ?>">
-            <?php endforeach; ?>
-          <?php else: ?>
-            <input type="hidden" name="<?= h($key) ?>" value="<?= h((string) $value) ?>"<?= $key === 'q' ? ' data-hl-query-mirror' : '' ?>>
-          <?php endif; ?>
-        <?php endforeach; ?>
+        <?php if ($searchQuery !== ''): ?>
+          <input type="hidden" name="q" value="<?= h($searchQuery) ?>" data-hl-query-mirror>
+        <?php endif; ?>
 
         <div class="se-bar__row">
           <?php foreach ($pillFacets as $param => $pill): ?>
@@ -314,7 +297,7 @@ $clearAllUrl = store_url(array_filter([
             </a>
           <?php endforeach; ?>
           <?php if (count($chips) > 1): ?>
-            <a href="<?= h(store_url(['isAvailable' => '', 'hasImage' => ''])) ?>" class="se-chip se-chip--clear">مسح الكل</a>
+            <a href="<?= h($clearAllUrl) ?>" class="se-chip se-chip--clear">مسح الكل</a>
           <?php endif; ?>
         </div>
       <?php endif; ?>
@@ -336,7 +319,7 @@ $clearAllUrl = store_url(array_filter([
       <div class="se-empty" role="status">
         <span class="material-symbols-outlined se-empty__icon" aria-hidden="true">search_off</span>
         <strong class="se-empty__title">لا توجد مواد مطابقة</strong>
-        <a href="<?= h(store_url(['isAvailable' => '', 'hasImage' => ''])) ?>" class="se-btn se-btn--primary">مسح الفلاتر</a>
+        <a href="<?= h($clearAllUrl) ?>" class="se-btn se-btn--primary">مسح الفلاتر</a>
       </div>
     <?php else: ?>
       <div class="store-product-grid se-grid">
@@ -505,11 +488,10 @@ $clearAllUrl = store_url(array_filter([
     <?php endif; ?>
 
     <?php if ($totalPages > 1): ?>
-      <nav class="catalog-pagination" aria-label="صفحات">
-        <?php if ($page > 1): ?><a class="store-btn store-btn--ghost" href="<?= h($buildStoreUrl($page - 1)) ?>">السابق</a><?php endif; ?>
-        <span class="catalog-pagination__status"><?= $page ?> / <?= $totalPages ?></span>
-        <?php if ($page < $totalPages): ?><a class="store-btn store-btn--ghost" href="<?= h($buildStoreUrl($page + 1)) ?>">التالي</a><?php endif; ?>
-      </nav>
+      <?php
+        $buildUrl = $buildStoreUrl;
+        require __DIR__ . '/partials/catalog-pagination.php';
+      ?>
     <?php endif; ?>
   </div>
 </div>

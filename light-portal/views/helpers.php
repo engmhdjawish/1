@@ -45,23 +45,29 @@ function packages_available_display(array $item): float
     return max(0.0, (float) ($item['packagesAvailable'] ?? 0));
 }
 
-/** @param array<string, string|list<string>> $params */
+/**
+ * Build store.php query. Empty isAvailable/hasImage are kept so clearing
+ * defaults does not resurrect server-side defaults.
+ *
+ * @param array<string, string|list<string>> $params
+ */
 function store_url(array $params = []): string
 {
+    $preserveEmpty = ['isAvailable' => true, 'hasImage' => true];
     $query = [];
     foreach ($params as $key => $value) {
         if (is_array($value)) {
             foreach ($value as $item) {
                 $item = trim((string) $item);
                 if ($item !== '') {
-                    $query[] = rawurlencode($key) . '[]=' . rawurlencode($item);
+                    $query[] = rawurlencode((string) $key) . '[]=' . rawurlencode($item);
                 }
             }
             continue;
         }
         $value = trim((string) $value);
-        if ($value !== '') {
-            $query[] = rawurlencode($key) . '=' . rawurlencode($value);
+        if ($value !== '' || isset($preserveEmpty[$key])) {
+            $query[] = rawurlencode((string) $key) . '=' . rawurlencode($value);
         }
     }
 
