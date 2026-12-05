@@ -396,43 +396,48 @@ body.pc-show-manual-entry .pc-barcode-form {
   display: flex;
 }
 
-/* --- Product price cards: centered label + value stack --- */
+/* --- Product price cards: content-sized so glyphs never clip --- */
 .pc-prices-normal {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 0.75rem;
-  flex: 1;
-  min-height: 0;
+  gap: 0.55rem;
+  align-content: start;
+  align-self: start;
+  width: 100%;
+  min-width: 0;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1100px) and (min-height: 760px) {
   .pc-prices-normal {
     grid-template-columns: 1fr 1fr;
-    gap: 1rem;
+    gap: 0.75rem;
   }
 }
 
 .pc-price-card {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  flex: 0 0 auto;
+  height: auto;
+  min-height: auto;
   background: #fff;
   border: 1px solid #e5e7eb;
-  border-radius: 1.25rem;
+  border-radius: 1.1rem;
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
-  overflow: hidden;
+  /* radius clipping without shrinking content away */
+  overflow: clip;
 }
 
 .pc-price-card__body {
   position: relative;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: clamp(0.65rem, 1.8vh, 1.25rem) clamp(0.75rem, 2vw, 1.25rem);
-  min-height: 0;
+  padding: 0.7rem 0.75rem 0.55rem;
+  min-height: auto;
   overflow: visible;
 }
 
@@ -446,12 +451,12 @@ body.pc-show-manual-entry .pc-barcode-form {
 
 .pc-price-card__currency {
   position: absolute;
-  top: 0.55rem;
-  right: 0.7rem;
-  padding: 0.2rem 0.7rem;
+  top: 0.4rem;
+  right: 0.55rem;
+  padding: 0.15rem 0.55rem;
   border-radius: 999px;
   color: #fff;
-  font-size: clamp(0.7rem, 1.6vh, 0.95rem);
+  font-size: 0.7rem;
   font-weight: 800;
 }
 
@@ -472,16 +477,16 @@ body.pc-show-manual-entry .pc-barcode-form {
 
 .pc-price-stack__label {
   margin: 0;
-  font-size: clamp(0.85rem, 1.8vh + 0.4vw, 1.25rem);
+  font-size: clamp(0.8rem, 1.5vh + 0.25vw, 1.05rem);
   font-weight: 800;
   color: #5d3f3c;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .pc-price-stack__value {
-  font-size: clamp(1.55rem, 4.2vh + 1.2vw, 4.5rem);
+  font-size: clamp(1.6rem, 2.4vw + 1.2vh, 2.75rem);
   font-weight: 900;
-  line-height: 1.12;
+  line-height: 1.35;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   max-width: 100%;
@@ -490,18 +495,18 @@ body.pc-show-manual-entry .pc-barcode-form {
 }
 
 .pc-price-stack__value--footer {
-  font-size: clamp(1.15rem, 2.8vh + 0.8vw, 2.5rem);
-  line-height: 1.15;
+  font-size: clamp(1.05rem, 1.6vw + 0.8vh, 1.65rem);
+  line-height: 1.3;
 }
 
 .pc-price-stack__old {
   margin: 0;
-  font-size: clamp(0.9rem, 1.8vh + 0.5vw, 1.45rem);
+  font-size: clamp(0.8rem, 1.3vh + 0.3vw, 1.1rem);
   font-weight: 700;
   color: #9ca3af;
   text-decoration: line-through;
   text-decoration-thickness: 2px;
-  line-height: 1.15;
+  line-height: 1.3;
 }
 
 .pc-price-stack__old--dark {
@@ -510,20 +515,20 @@ body.pc-show-manual-entry .pc-barcode-form {
 }
 
 .pc-price-card__footer {
-  flex-shrink: 0;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.15rem;
+  gap: 0.1rem;
   text-align: center;
-  padding: clamp(0.55rem, 1.4vh, 1rem) 0.75rem;
+  padding: 0.45rem 0.65rem;
   background: #18181b;
 }
 
 .pc-price-card__footer-label {
   color: #a1a1aa;
-  font-size: clamp(0.8rem, 1.5vh + 0.3vw, 1.15rem);
+  font-size: clamp(0.7rem, 1.1vh + 0.2vw, 0.95rem);
   font-weight: 700;
 }
 
@@ -589,14 +594,24 @@ body.pc-show-manual-entry .pc-barcode-form {
 
 @media (max-height: 760px) {
   .pc-product-image-frame {
-    min-height: 120px;
-    max-height: 180px;
+    min-height: 88px;
+    max-height: 130px;
   }
   .pc-price-stack__value {
-    font-size: clamp(1.35rem, 3.4vh + 0.8vw, 2.6rem);
+    font-size: clamp(1.45rem, 2vw + 1vh, 2.1rem);
   }
   .pc-price-stack__value--footer {
-    font-size: clamp(1rem, 2.4vh + 0.6vw, 1.7rem);
+    font-size: clamp(0.95rem, 1.4vw + 0.7vh, 1.35rem);
+  }
+  .pc-price-card__body {
+    padding: 0.55rem 0.65rem 0.4rem;
+  }
+  .pc-price-card__footer {
+    padding-block: 0.35rem;
+  }
+  .pc-product-main {
+    padding: 0.65rem !important;
+    gap: 0.55rem !important;
   }
 }
 
@@ -710,13 +725,18 @@ body.pc-show-manual-entry .pc-barcode-form {
   text-decoration: underline;
 }
 
+.pc-product-main {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
 .pc-result-layout {
   display: grid;
-  grid-template-columns: minmax(10rem, 0.9fr) minmax(0, 1.4fr);
-  gap: 1rem;
-  flex: 1;
+  grid-template-columns: minmax(8rem, 0.75fr) minmax(0, 1.6fr);
+  gap: 0.75rem;
+  flex: 0 0 auto;
   min-height: 0;
-  align-items: stretch;
+  align-items: start;
 }
 
 .pc-result-layout--no-image {
@@ -725,13 +745,17 @@ body.pc-show-manual-entry .pc-barcode-form {
 
 .pc-product-image-panel {
   min-height: 0;
+  max-height: min(42vh, 280px);
 }
 
 .pc-product-image-frame {
   position: relative;
-  height: 100%;
-  min-height: 220px;
-  border-radius: 1.5rem;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  max-height: min(42vh, 280px);
+  min-height: 0;
+  border-radius: 1.25rem;
   overflow: hidden;
   background: #fff;
   border: 1px solid #e5e7eb;
@@ -768,14 +792,19 @@ body.pc-show-manual-entry .pc-barcode-form {
   display: flex;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-height: 700px) {
   .pc-result-layout {
     grid-template-columns: 1fr;
   }
 
+  .pc-product-image-panel {
+    max-height: 140px;
+    justify-self: center;
+    width: min(100%, 220px);
+  }
+
   .pc-product-image-frame {
-    min-height: 180px;
-    max-height: 240px;
+    max-height: 140px;
   }
 }
 
@@ -784,14 +813,14 @@ body.pc-show-manual-entry .pc-barcode-form {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  min-height: 4.5rem;
-  padding: 0.85rem 1rem;
+  min-height: 3.25rem;
+  padding: 0.65rem 0.9rem;
   border: 1px solid #e5e7eb;
   border-radius: 1rem;
   background: #fff;
   color: #005990;
   font-weight: 800;
-  font-size: 1rem;
+  font-size: 0.95rem;
   box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
   cursor: pointer;
 }
@@ -1058,6 +1087,3 @@ body.pc-show-manual-entry .pc-barcode-form {
   color: #be123c;
 }
 
-.pc-info-btn {
-  min-height: 3.5rem;
-}

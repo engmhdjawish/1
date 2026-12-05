@@ -131,10 +131,9 @@
     clearBarcodeInput();
     scanBuffer = '';
     updateScanPreview('');
-    // مسح نفس الباركود مرتين أثناء عرض المنتج → إظهار المخزون / المستودعات
+    // مسح نفس الباركود مرتين أثناء عرض المنتج → إظهار المخزون فقط
     if (activeState === 'product' && currentMaterial && trimmed === lastBarcode) {
       revealStock();
-      openWarehouseModal();
       return;
     }
     if (activeState === 'product') clearInterval(timerInterval);
