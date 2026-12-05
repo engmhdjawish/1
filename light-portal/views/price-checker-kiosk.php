@@ -129,6 +129,9 @@ $showProductImage = $showProductImage ?? true;
             <h2>امسح الباركود لمعرفة السعر</h2>
             <p>ضع المنتج أمام الماسح الضوئي — النظام جاهز</p>
           </div>
+          <button type="button" id="open-search-btn" class="pc-search-open-btn" title="بحث بالاسم أو الرقم">
+            بحث
+          </button>
         </div>
         <form id="barcode-form" class="pc-barcode-form" autocomplete="off" aria-label="إدخال الباركود يدوياً">
           <label class="pc-barcode-form__label" for="barcode-input">أو اكتب الباركود</label>
@@ -239,22 +242,58 @@ $showProductImage = $showProductImage ?? true;
       </div>
       </div>
 
-      <div id="product-meta-row" class="grid grid-cols-2 gap-3 md:gap-6 shrink-0">
+      <div id="product-meta-row" class="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-6 shrink-0">
         <div class="bg-white rounded-2xl shadow-lg border flex items-center px-4 md:px-8 py-4 gap-4">
           <div><p class="text-zinc-400 text-base md:text-xl font-bold">تعبئة الطرد</p><p id="pcs-per-box" class="text-2xl md:text-4xl font-extrabold">0</p></div>
         </div>
         <div class="bg-primary rounded-2xl shadow-lg flex items-center px-4 md:px-8 py-4 gap-4 text-white">
           <div><p class="text-white/70 text-base md:text-xl font-bold">المخزون</p><p id="available-qty" class="text-2xl md:text-4xl font-extrabold">0</p></div>
         </div>
+        <button type="button" id="product-info-btn" class="pc-info-btn" hidden>
+          <span class="pc-info-btn__icon" aria-hidden="true">ℹ</span>
+          <span>معلومات المستودعات</span>
+        </button>
       </div>
     </main>
   </section>
+
+  <div id="warehouse-modal" class="pc-modal is-hidden" hidden aria-hidden="true">
+    <div class="pc-modal__backdrop" data-close-warehouse-modal></div>
+    <div class="pc-modal__panel" role="dialog" aria-modal="true" aria-labelledby="warehouse-modal-title">
+      <header class="pc-modal__head">
+        <h2 id="warehouse-modal-title">كميات المستودعات</h2>
+        <button type="button" class="pc-modal__close" data-close-warehouse-modal aria-label="إغلاق">×</button>
+      </header>
+      <p id="warehouse-modal-subtitle" class="pc-modal__sub"></p>
+      <div id="warehouse-modal-body" class="pc-modal__body">
+        <p class="pc-modal__loading">جاري التحميل…</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="search-panel" class="pc-search-panel is-hidden" hidden aria-hidden="true">
+    <div class="pc-search-panel__inner">
+      <header class="pc-search-panel__head">
+        <h2>بحث بالاسم أو الرقم</h2>
+        <button type="button" id="close-search-btn" class="pc-modal__close" aria-label="إغلاق">×</button>
+      </header>
+      <div class="pc-search-panel__field">
+        <input id="search-input" type="text" inputmode="none" autocomplete="off" spellcheck="false" placeholder="اسم المادة أو رقمها أو الباركود" />
+        <button type="button" id="search-go-btn" class="pc-search-go">بحث</button>
+      </div>
+      <div id="search-results" class="pc-search-results" aria-live="polite"></div>
+      <div id="osk" class="pc-osk" aria-label="لوحة مفاتيح الشاشة"></div>
+    </div>
+  </div>
 
   <script>
     window.PRICE_CHECKER = {
       apiUrl: <?= json_encode($self . '?action=lookup&barcode=', JSON_UNESCAPED_UNICODE) ?>,
       warmupUrl: <?= json_encode($self . '?action=warmup', JSON_UNESCAPED_UNICODE) ?>,
       promoUrl: <?= json_encode($self . '?action=slideshow', JSON_UNESCAPED_UNICODE) ?>,
+      storeQtyUrl: <?= json_encode($self . '?action=store-quantities&guid=', JSON_UNESCAPED_UNICODE) ?>,
+      searchUrl: <?= json_encode($self . '?action=search&q=', JSON_UNESCAPED_UNICODE) ?>,
+      lookupGuidUrl: <?= json_encode($self . '?action=lookup-guid&guid=', JSON_UNESCAPED_UNICODE) ?>,
       displaySeconds: <?= (int) $displaySec ?>,
       errorSeconds: <?= (int) $errorSec ?>,
       promoInterval: <?= (int) $promoInterval ?>,

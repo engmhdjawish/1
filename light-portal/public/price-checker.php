@@ -74,6 +74,84 @@ if ($action === 'slideshow') {
     exit;
 }
 
+if ($action === 'store-quantities') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if (!(bool) ($config['enabled'] ?? true)) {
+        http_response_code(403);
+        echo json_encode(['error' => 'forbidden'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $guid = trim((string) ($_GET['guid'] ?? ''));
+    if ($guid === '') {
+        http_response_code(400);
+        echo json_encode(['error' => 'guid_required'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    try {
+        echo json_encode([
+            'items' => PriceCheckerService::storeQuantities($guid),
+        ], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        http_response_code(502);
+        echo json_encode(['error' => 'api_error', 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
+if ($action === 'search') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if (!(bool) ($config['enabled'] ?? true)) {
+        http_response_code(403);
+        echo json_encode(['error' => 'forbidden'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $q = trim((string) ($_GET['q'] ?? ''));
+    if ($q === '') {
+        echo json_encode(['items' => []], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    try {
+        echo json_encode([
+            'items' => PriceCheckerService::searchMaterials($q, 12),
+        ], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        http_response_code(502);
+        echo json_encode(['error' => 'api_error', 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
+if ($action === 'lookup-guid') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if (!(bool) ($config['enabled'] ?? true)) {
+        http_response_code(403);
+        echo json_encode(['error' => 'forbidden'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $guid = trim((string) ($_GET['guid'] ?? ''));
+    if ($guid === '') {
+        http_response_code(400);
+        echo json_encode(['error' => 'guid_required'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    try {
+        $material = PriceCheckerService::lookupByGuid($guid);
+        if ($material === null) {
+            http_response_code(404);
+            echo json_encode(['error' => 'not_found'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        echo json_encode($material, JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        http_response_code(502);
+        echo json_encode(['error' => 'api_error', 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
 if (!(bool) ($config['enabled'] ?? true)) {
     http_response_code(503);
     header('Content-Type: text/html; charset=utf-8');

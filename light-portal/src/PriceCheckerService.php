@@ -194,6 +194,123 @@ final class PriceCheckerService
         return null;
     }
 
+    /**
+     * @return list<array{storeGuid: string, storeName: string, quantity: float}>
+     */
+    public static function storeQuantities(string $materialGuid): array
+    {
+        $materialGuid = trim($materialGuid);
+        if ($materialGuid === '' || !preg_match('/^[0-9a-f-]{36}$/i', $materialGuid)) {
+            return [];
+        }
+
+        $response = AmineClient::get(
+            '/api/materials/' . rawurlencode($materialGuid) . '/store-quantities',
+            [],
+            20
+        );
+        if (!($response['ok'] ?? false)) {
+            // Fallback: detailedQuantity on single material.
+            $detail = AmineClient::get('/api/materials/' . rawurlencode($materialGuid), self::withStoreScope([
+                'detailedQuantity' => 'true',
+            ]), 20);
+            if (!($detail['ok'] ?? false) || !is_array($detail['data'] ?? null)) {
+                throw new \RuntimeException((string) ($response['error'] ?? 'تعذر جلب كميات المستودعات'));
+            }
+            $rows = $detail['data']['storeQuantities']
+                ?? $detail['data']['StoreQuantities']
+                ?? [];
+        } else {
+            $rows = is_array($response['data'] ?? null) ? $response['data'] : [];
+        }
+
+        $allowed = LocalSettingsStore::storeGuids();
+        $allowedMap = [];
+        foreach ($allowed as $guid) {
+            $allowedMap[strtolower($guid)] = true;
+        }
+
+        $out = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $storeGuid = trim((string) ($row['storeGuid'] ?? $row['StoreGuid'] ?? ''));
+            if ($storeGuid === '') {
+                continue;
+            }
+            if ($allowedMap !== [] && !isset($allowedMap[strtolower($storeGuid)])) {
+                continue;
+            }
+            $qty = self::firstFloat($row, ['quantity', 'Quantity'], 0.0);
+            $out[] = [
+                'storeGuid' => $storeGuid,
+                'storeName' => trim((string) ($row['storeName'] ?? $row['StoreName'] ?? '')) ?: $storeGuid,
+                'quantity' => $qty,
+            ];
+        }
+
+        usort($out, static function (array $a, array $b): int {
+            return $b['quantity'] <=> $a['quantity'];
+        });
+
+        return $out;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public static function searchMaterials(string $query, int $limit = 12): array
+    {
+        $query = trim($query);
+        if ($query === '') {
+            return [];
+        }
+        $limit = max(1, min(24, $limit));
+
+        $response = AmineClient::get('/api/materials', self::withStoreScope([
+            'keyword' => $query,
+            'page' => 1,
+            'pageSize' => $limit,
+            'includeTotalCount' => 'false',
+        ]), 20);
+
+        if (!($response['ok'] ?? false)) {
+            throw new \RuntimeException((string) ($response['error'] ?? 'تعذر البحث في المواد'));
+        }
+
+        $items = is_array($response['data']['items'] ?? null) ? $response['data']['items'] : [];
+        $out = [];
+        foreach ($items as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $mapped = self::mapLookupMaterial($row);
+            $mapped['barcodeHint'] = trim((string) (
+                $row['barCode'] ?? $row['BarCode'] ?? $row['barcode'] ?? $row['materialCode'] ?? $row['MaterialCode'] ?? ''
+            ));
+            $out[] = $mapped;
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function lookupByGuid(string $materialGuid): ?array
+    {
+        $materialGuid = trim($materialGuid);
+        if ($materialGuid === '' || !preg_match('/^[0-9a-f-]{36}$/i', $materialGuid)) {
+            return null;
+        }
+
+        $response = AmineClient::get('/api/materials/' . rawurlencode($materialGuid), self::withStoreScope([]), 20);
+        if (!($response['ok'] ?? false) || !is_array($response['data'] ?? null)) {
+            return null;
+        }
+
+        return self::mapLookupMaterial($response['data']);
+    }
+
     /** @param array<string, mixed> $material @return array<string, mixed> */
     private static function mapLookupMaterial(array $material): array
     {
@@ -204,6 +321,10 @@ final class PriceCheckerService
         $unitSp = self::firstFloat($material, ['unitSalePriceSyp', 'UnitSalePriceSyp'], 0.0);
         $unitUsd = self::firstFloat($material, ['unitSalePriceUsd', 'UnitSalePriceUsd'], 0.0);
         $name = trim((string) ($material['name'] ?? $material['Name'] ?? '')) ?: 'مادة';
+        $materialGuid = trim((string) (
+            $material['materialGuid'] ?? $material['MaterialGuid'] ?? $material['guid'] ?? $material['Guid'] ?? ''
+        ));
+        $materialCode = trim((string) ($material['materialCode'] ?? $material['MaterialCode'] ?? $material['code'] ?? $material['Code'] ?? ''));
         $imageGuid = trim((string) (
             $material['productImageGuid']
             ?? $material['ProductImageGuid']
@@ -219,6 +340,8 @@ final class PriceCheckerService
         $showImage = (bool) ($config['show_product_image'] ?? true);
 
         return [
+            'materialGuid' => $materialGuid,
+            'materialCode' => $materialCode,
             'name' => $name,
             'salePrice_SP' => $unitSp,
             'salePrice_Usd' => $unitUsd,

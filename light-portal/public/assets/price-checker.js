@@ -3,6 +3,9 @@
   const API_URL = cfg.apiUrl || '?action=lookup&barcode=';
   const WARMUP_URL = cfg.warmupUrl || '?action=warmup';
   const PROMO_URL = cfg.promoUrl || '?action=slideshow';
+  const STORE_QTY_URL = cfg.storeQtyUrl || '?action=store-quantities&guid=';
+  const SEARCH_URL = cfg.searchUrl || '?action=search&q=';
+  const LOOKUP_GUID_URL = cfg.lookupGuidUrl || '?action=lookup-guid&guid=';
   const DISPLAY_SECONDS = Number(cfg.displaySeconds || 5);
   const ERROR_SECONDS = Number(cfg.errorSeconds || 5);
   const PROMO_INTERVAL = Number(cfg.promoInterval || 20000);
@@ -23,7 +26,12 @@
   let timerInterval = null;
   let errorTimeout = null;
   let lastBarcode = '';
+  let currentMaterial = null;
+  let countdownPaused = false;
+  let countdownLeft = 0;
   let isLoading = false;
+  let searchTimer = 0;
+  let oskMode = 'ar';
   let promoItems = [];
   let promoIndex = 0;
   let promoTimer = null;
@@ -238,6 +246,7 @@
   }
 
   function updateProductUI(m, barcode) {
+    currentMaterial = m || null;
     const qty = Number(m.availableQuantity ?? m.availableQunatity ?? 0);
     const perBox = Number(m.pcsPerBox || 1);
     const unitSp = Number(m.salePrice_SP || 0);
@@ -250,7 +259,12 @@
         + (name.length > 40 ? 'text-xl md:text-3xl' : 'text-2xl md:text-4xl lg:text-5xl');
     }
     const barcodeEl = $('product-barcode');
-    if (barcodeEl) barcodeEl.textContent = barcode;
+    if (barcodeEl) {
+      const code = m.materialCode || barcode || '';
+      barcodeEl.textContent = [barcode, code].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+    }
+    const infoBtn = $('product-info-btn');
+    if (infoBtn) infoBtn.hidden = !m.materialGuid;
     setProductImage(m);
     const spUnit = $('price-sp-unit');
     if (spUnit) spUnit.textContent = formatNumber(unitSp, 0);
@@ -280,7 +294,8 @@
 
   function startProductCountdown(sec) {
     clearInterval(timerInterval);
-    let left = sec;
+    countdownPaused = false;
+    countdownLeft = sec;
     const bar = $('product-progress-bar');
     if (bar) {
       bar.style.transition = 'none';
@@ -291,11 +306,106 @@
       }));
     }
     timerInterval = setInterval(() => {
-      if (--left <= 0) {
+      if (countdownPaused) return;
+      if (--countdownLeft <= 0) {
         clearInterval(timerInterval);
+        closeWarehouseModal();
         showState('standby');
       }
     }, 1000);
+  }
+
+  function pauseCountdown() {
+    countdownPaused = true;
+    const bar = $('product-progress-bar');
+    if (bar) {
+      const computed = getComputedStyle(bar).width;
+      bar.style.transition = 'none';
+      bar.style.width = computed;
+    }
+  }
+
+  function resumeCountdown() {
+    if (activeState !== 'product') return;
+    countdownPaused = false;
+    const bar = $('product-progress-bar');
+    if (bar && countdownLeft > 0) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        bar.style.transition = 'width ' + countdownLeft + 's linear';
+        bar.style.width = '0%';
+      }));
+    }
+  }
+
+  function openWarehouseModal() {
+    const modal = $('warehouse-modal');
+    if (!modal || !currentMaterial?.materialGuid) return;
+    pauseCountdown();
+    modal.hidden = false;
+    modal.classList.remove('is-hidden');
+    modal.setAttribute('aria-hidden', 'false');
+    const sub = $('warehouse-modal-subtitle');
+    if (sub) sub.textContent = currentMaterial.name || '';
+    const body = $('warehouse-modal-body');
+    if (body) body.innerHTML = '<p class="pc-modal__loading">جاري التحميل…</p>';
+    loadWarehouseQuantities(currentMaterial.materialGuid);
+  }
+
+  function closeWarehouseModal() {
+    const modal = $('warehouse-modal');
+    if (!modal) return;
+    modal.hidden = true;
+    modal.classList.add('is-hidden');
+    modal.setAttribute('aria-hidden', 'true');
+    if (activeState === 'product') resumeCountdown();
+  }
+
+  async function loadWarehouseQuantities(guid) {
+    const body = $('warehouse-modal-body');
+    if (!body) return;
+    try {
+      const res = await fetch(STORE_QTY_URL + encodeURIComponent(guid), {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        body.innerHTML = '<p class="pc-modal__empty">' + (data.message || 'تعذر جلب كميات المستودعات') + '</p>';
+        return;
+      }
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length) {
+        body.innerHTML = '<p class="pc-modal__empty">لا توجد كميات حسب المستودع</p>';
+        return;
+      }
+      const perBox = Number(currentMaterial?.pcsPerBox || 1);
+      body.innerHTML = '<table class="pc-wh-table"><thead><tr><th>المستودع</th><th>الكمية</th></tr></thead><tbody>'
+        + items.map((row) => {
+          const qty = Number(row.quantity || 0);
+          let label = formatNumber(qty, qty % 1 ? 2 : 0);
+          if (perBox > 1) {
+            const boxes = Math.floor(qty / perBox);
+            const pieces = qty % perBox;
+            const parts = [];
+            if (boxes > 0) parts.push(boxes + ' طرد');
+            if (pieces > 0) parts.push(formatNumber(pieces, pieces % 1 ? 2 : 0) + ' قطعة');
+            if (parts.length) label = parts.join(' + ');
+          }
+          return '<tr><td>' + escapeHtml(row.storeName || row.storeGuid || '—')
+            + '</td><td>' + escapeHtml(label) + '</td></tr>';
+        }).join('')
+        + '</tbody></table>';
+    } catch {
+      body.innerHTML = '<p class="pc-modal__empty">خطأ في الاتصال</p>';
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
   function showError(barcode, title, message) {
@@ -343,6 +453,9 @@
     $('state-product')?.classList.remove('pc-product--offer');
     $('price-card-sp')?.classList.remove('pc-price-card--offer');
     $('price-card-usd')?.classList.remove('pc-price-card--offer');
+    const infoBtn = $('product-info-btn');
+    if (infoBtn) infoBtn.hidden = true;
+    currentMaterial = null;
     setProductImage({ imageUrl: '', name: '', showImage: SHOW_PRODUCT_IMAGE });
     startProductCountdown(DISPLAY_SECONDS + 3);
   }
@@ -578,9 +691,208 @@
     });
   }
 
+  function isSearchOpen() {
+    const panel = $('search-panel');
+    return !!(panel && !panel.hidden && !panel.classList.contains('is-hidden'));
+  }
+
+  function openSearchPanel() {
+    const panel = $('search-panel');
+    if (!panel) return;
+    pausePromo();
+    panel.hidden = false;
+    panel.classList.remove('is-hidden');
+    panel.setAttribute('aria-hidden', 'false');
+    buildOsk();
+    const input = $('search-input');
+    if (input) {
+      input.value = '';
+      input.focus();
+    }
+    const results = $('search-results');
+    if (results) results.innerHTML = '';
+  }
+
+  function closeSearchPanel() {
+    const panel = $('search-panel');
+    if (!panel) return;
+    panel.hidden = true;
+    panel.classList.add('is-hidden');
+    panel.setAttribute('aria-hidden', 'true');
+    if (activeState === 'standby') resumePromo();
+  }
+
+  function buildOsk() {
+    const root = $('osk');
+    if (!root) return;
+    const rows = oskMode === 'num'
+      ? [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['0', '-', '.']]
+      : oskMode === 'en'
+        ? [
+          ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+          ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+          ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
+        ]
+        : [
+          ['ض', 'ص', 'ث', 'ق', 'ف', 'غ', 'ع', 'ه', 'خ', 'ح', 'ج'],
+          ['ش', 'س', 'ي', 'ب', 'ل', 'ا', 'ت', 'ن', 'م', 'ك', 'ط'],
+          ['ئ', 'ء', 'ؤ', 'ر', 'لا', 'ى', 'ة', 'و', 'ز', 'ظ', 'د'],
+        ];
+    root.innerHTML = '';
+    rows.forEach((row) => {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'pc-osk__row';
+      row.forEach((key) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = key;
+        btn.addEventListener('click', () => insertOsk(key));
+        rowEl.appendChild(btn);
+      });
+      root.appendChild(rowEl);
+    });
+    const controls = document.createElement('div');
+    controls.className = 'pc-osk__row';
+    const mk = (label, cls, fn) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.className = cls;
+      btn.addEventListener('click', fn);
+      controls.appendChild(btn);
+    };
+    mk('مسافة', 'is-wide', () => insertOsk(' '));
+    mk('مسح', 'is-danger is-wide', () => backspaceOsk());
+    mk(oskMode === 'ar' ? 'EN' : oskMode === 'en' ? '123' : 'عربي', 'is-accent is-wide', () => {
+      oskMode = oskMode === 'ar' ? 'en' : oskMode === 'en' ? 'num' : 'ar';
+      buildOsk();
+    });
+    mk('بحث', 'is-accent is-wide', () => runSearch());
+    root.appendChild(controls);
+  }
+
+  function insertOsk(char) {
+    const input = $('search-input');
+    if (!input) return;
+    input.value += char;
+    queueSearch();
+  }
+
+  function backspaceOsk() {
+    const input = $('search-input');
+    if (!input) return;
+    input.value = input.value.slice(0, -1);
+    queueSearch();
+  }
+
+  function queueSearch() {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(runSearch, 280);
+  }
+
+  async function runSearch() {
+    const input = $('search-input');
+    const results = $('search-results');
+    if (!input || !results) return;
+    const q = input.value.trim();
+    if (q.length < 1) {
+      results.innerHTML = '';
+      return;
+    }
+    results.innerHTML = '<p class="pc-modal__loading">جاري البحث…</p>';
+    try {
+      const res = await fetch(SEARCH_URL + encodeURIComponent(q), {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await res.json().catch(() => ({}));
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length) {
+        results.innerHTML = '<p class="pc-modal__empty">لا نتائج</p>';
+        return;
+      }
+      results.innerHTML = '';
+      items.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pc-search-hit';
+        const price = Number(item.salePrice_SP || 0);
+        btn.innerHTML = '<div><strong>' + escapeHtml(item.name || 'مادة') + '</strong>'
+          + '<span>' + escapeHtml(item.barcodeHint || item.materialCode || item.materialGuid || '') + '</span></div>'
+          + '<em>' + formatNumber(price, 0) + ' ل.س</em>';
+        btn.addEventListener('click', () => selectSearchHit(item));
+        results.appendChild(btn);
+      });
+    } catch {
+      results.innerHTML = '<p class="pc-modal__empty">خطأ في الاتصال</p>';
+    }
+  }
+
+  async function selectSearchHit(item) {
+    closeSearchPanel();
+    if (item?.materialGuid) {
+      await loadByGuid(item.materialGuid, item.barcodeHint || item.materialCode || '');
+      return;
+    }
+    if (item?.barcodeHint) submitBarcode(item.barcodeHint);
+  }
+
+  async function loadByGuid(guid, label) {
+    if (!guid || isLoading) return;
+    lastBarcode = label || guid;
+    isLoading = true;
+    showLookupPending(lastBarcode);
+    setLookupLoading(true);
+    try {
+      const res = await fetch(LOOKUP_GUID_URL + encodeURIComponent(guid), {
+        cache: 'no-store',
+        priority: 'high',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return showError(lastBarcode, 'غير موجود', data.message || 'لم يُعثر على المنتج');
+      }
+      updateProductUI(data, lastBarcode);
+      showState('product');
+      startProductCountdown(DISPLAY_SECONDS);
+    } catch {
+      showError(lastBarcode, 'خطأ في الاتصال', 'تحقق من الشبكة');
+    } finally {
+      isLoading = false;
+      setLookupLoading(false);
+    }
+  }
+
+  $('product-info-btn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    openWarehouseModal();
+  });
+  document.querySelectorAll('[data-close-warehouse-modal]').forEach((el) => {
+    el.addEventListener('click', closeWarehouseModal);
+  });
+  $('open-search-btn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    openSearchPanel();
+  });
+  $('close-search-btn')?.addEventListener('click', closeSearchPanel);
+  $('search-go-btn')?.addEventListener('click', runSearch);
+  $('search-input')?.addEventListener('input', queueSearch);
+  $('search-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runSearch();
+    }
+  });
+
   window.addEventListener('keydown', (e) => {
-    if (e.target === barcodeInput) return;
+    if (isSearchOpen() || e.target === barcodeInput || e.target === $('search-input')) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === 'Escape') {
+      closeWarehouseModal();
+      closeSearchPanel();
+      return;
+    }
     if (e.key === 'Enter') {
       const code = scanBuffer.trim();
       scanBuffer = '';
