@@ -82,6 +82,12 @@ body { font-family: Manrope, sans-serif; user-select: none; margin: 0; }
   padding: .65rem 1.25rem;
   pointer-events: none;
 }
+.ss-header .lp-pc-header-links,
+.ss-header .lp-pc-header-links a {
+  pointer-events: auto;
+  position: relative;
+  z-index: 25;
+}
 .ss-header .logo-img {
   height: clamp(2.5rem, 4.5vh, 3.75rem);
   max-width: min(220px, 42vw);
