@@ -68,6 +68,10 @@
     if (!(form instanceof HTMLFormElement)) return;
     form.querySelectorAll('input[type="hidden"]').forEach((input) => input.remove());
     const params = new URL(href, window.location.origin).searchParams;
+    const qInput = form.querySelector('input[name="q"]');
+    if (qInput instanceof HTMLInputElement) {
+      qInput.value = params.get('q') || '';
+    }
     params.forEach((value, key) => {
       if (key === 'q' || key === 'page') return;
       const input = document.createElement('input');
@@ -315,6 +319,12 @@
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (!isLabUrl(link.href)) return;
     event.preventDefault();
+    if (link.matches('[data-se-clear-all]')) {
+      const search = document.querySelector('form[data-store-search] input[name="q"]');
+      if (search instanceof HTMLInputElement) search.value = '';
+      navigate(link.href);
+      return;
+    }
     if (link.matches('[data-se-chip]')) {
       removeChip(link);
       return;

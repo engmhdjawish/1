@@ -157,7 +157,21 @@ $buildStoreUrl = static function (int $targetPage) use ($stateParams): string {
 };
 
 $cartQty = cart_qty_map();
-$clearAllUrl = store_url(['isAvailable' => '', 'hasImage' => '']);
+// مسح الكل: إفراغ البحث والواجهات والعودة للافتراضي (متوفر + مع صورة).
+$clearAllUrl = store_url([]);
+$hasSelectedFacets = false;
+foreach ($selectedFacets as $values) {
+    if ($values !== []) {
+        $hasSelectedFacets = true;
+        break;
+    }
+}
+$isDefaultCatalogState = $searchQuery === ''
+    && $availabilityValue === '1'
+    && $hasImageValue === '1'
+    && $activeSort === 'number:asc'
+    && !$hasSelectedFacets;
+$showClearAll = !$isDefaultCatalogState;
 ?>
 <div class="se store-lab">
   <section class="se-search" aria-label="البحث">
@@ -296,8 +310,8 @@ $clearAllUrl = store_url(['isAvailable' => '', 'hasImage' => '']);
               <span class="material-symbols-outlined se-chip__x" aria-hidden="true">close</span>
             </a>
           <?php endforeach; ?>
-          <?php if (count($chips) > 1): ?>
-            <a href="<?= h($clearAllUrl) ?>" class="se-chip se-chip--clear">مسح الكل</a>
+          <?php if ($showClearAll): ?>
+            <a href="<?= h($clearAllUrl) ?>" class="se-chip se-chip--clear" data-se-clear-all>مسح الكل</a>
           <?php endif; ?>
         </div>
       <?php endif; ?>
@@ -319,7 +333,7 @@ $clearAllUrl = store_url(['isAvailable' => '', 'hasImage' => '']);
       <div class="se-empty" role="status">
         <span class="material-symbols-outlined se-empty__icon" aria-hidden="true">search_off</span>
         <strong class="se-empty__title">لا توجد مواد مطابقة</strong>
-        <a href="<?= h($clearAllUrl) ?>" class="se-btn se-btn--primary">مسح الفلاتر</a>
+        <a href="<?= h($clearAllUrl) ?>" class="se-btn se-btn--primary" data-se-clear-all>مسح الفلاتر</a>
       </div>
     <?php else: ?>
       <div class="store-product-grid se-grid">
