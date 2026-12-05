@@ -89,6 +89,14 @@ $content = ob_get_clean();
             <button type="button" class="store-currency-toggle__btn<?= $storePriceCurrency === PricePreference::USD ? ' is-active' : '' ?>" data-store-currency="<?= h(PricePreference::USD) ?>" title="عرض الأسعار بالدولار">$</button>
           </div>
         </div>
+        <a
+          href="price-checker.php"
+          class="site-header__icon-btn"
+          title="فاحص الأسعار"
+          aria-label="فاحص الأسعار"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">barcode_scanner</span>
+        </a>
         <button
           type="button"
           class="site-header__icon-btn site-header__icon-btn--cart"

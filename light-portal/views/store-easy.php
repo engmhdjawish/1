@@ -518,6 +518,10 @@ $showClearAll = !$isDefaultCatalogState;
       <span class="material-symbols-outlined" aria-hidden="true">storefront</span>
       <span>المتجر</span>
     </a>
+    <a href="price-checker.php" class="lab-dock__item">
+      <span class="material-symbols-outlined" aria-hidden="true">barcode_scanner</span>
+      <span>الأسعار</span>
+    </a>
     <button type="button" class="lab-dock__item" data-store-cart-open aria-haspopup="dialog" aria-controls="store-cart-drawer" aria-expanded="false">
       <span class="lab-dock__icon">
         <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>

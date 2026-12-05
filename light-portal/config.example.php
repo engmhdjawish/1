@@ -24,4 +24,16 @@ return [
 
     'app_name' => 'جاويش — كتالوج المعرض',
     'page_size' => 24,
+
+    // فاحص الأسعار المحلي (شاشة المسح في المعرض)
+    'price_checker' => [
+        'enabled' => true,
+        'page_title_ar' => 'فاحص الأسعار',
+        'display_seconds' => 5,
+        'error_display_seconds' => 5,
+        'slideshow_enabled' => true,
+        'slideshow_count' => 5,
+        'slideshow_interval_ms' => 20000,
+        'slideshow_show_price' => true,
+    ],
 ];
