@@ -8,6 +8,9 @@
   const PROMO_INTERVAL = Number(cfg.promoInterval || 20000);
   const PROMO_SHOW_PRICE = cfg.promoShowPrice !== false;
   const SLIDESHOW_ENABLED = cfg.slideshowEnabled !== false;
+  const PRICE_DISPLAY = cfg.priceDisplay === 'syp' || cfg.priceDisplay === 'usd' ? cfg.priceDisplay : 'both';
+  const SHOW_SYP = PRICE_DISPLAY !== 'usd';
+  const SHOW_USD = PRICE_DISPLAY !== 'syp';
   const urlParams = new URLSearchParams(location.search);
   const MANUAL_ENTRY = urlParams.has('manual');
   const IS_MOBILE_UI = window.matchMedia('(max-width: 768px)').matches;
@@ -403,7 +406,7 @@
     const spBox = $('promo-price-sp-box');
     const usdBox = $('promo-price-usd-box');
 
-    if (PROMO_SHOW_PRICE && sp > 0 && spBox) {
+    if (PROMO_SHOW_PRICE && SHOW_SYP && sp > 0 && spBox) {
       spBox.classList.remove('hidden');
       const spEl = $('promo-price-sp');
       if (spEl) spEl.textContent = formatNumber(sp, 0);
@@ -411,7 +414,7 @@
       spBox.classList.add('hidden');
     }
 
-    if (PROMO_SHOW_PRICE && usd > 0 && usdBox) {
+    if (PROMO_SHOW_PRICE && SHOW_USD && usd > 0 && usdBox) {
       usdBox.classList.remove('hidden');
       const usdEl = $('promo-price-usd');
       if (usdEl) usdEl.textContent = '$' + formatNumber(usd, 2);

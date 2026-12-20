@@ -12,11 +12,16 @@ final class LocalSettingsStore
 {
     private const FILE = 'local-settings.xml';
 
+    public const PRICE_BOTH = 'both';
+    public const PRICE_SYP = 'syp';
+    public const PRICE_USD = 'usd';
+
     /** @return array<string, mixed> */
     public static function defaults(): array
     {
         return [
             'store_guids' => [],
+            'branches' => [],
             'price_checker' => [
                 'enabled' => true,
                 'page_title_ar' => 'فاحص الأسعار',
@@ -68,6 +73,7 @@ final class LocalSettingsStore
             }
         }
         $storeGuids = array_values(array_unique($storeGuids));
+        $branches = self::readBranches($xml);
 
         $pc = $defaults['price_checker'];
         if (isset($xml->priceChecker)) {
@@ -86,8 +92,13 @@ final class LocalSettingsStore
             $pc['show_product_image'] = self::xmlBool($node->showProductImage ?? null, (bool) $pc['show_product_image']);
         }
 
+        if ($branches === []) {
+            $branches = [self::legacyBranch($storeGuids)];
+        }
+
         return [
             'store_guids' => $storeGuids,
+            'branches' => $branches,
             'price_checker' => $pc,
         ];
     }
@@ -122,23 +133,32 @@ final class LocalSettingsStore
             }
         }
 
+        $branches = self::normalizeBranchesInput($input['branches'] ?? null, $current);
         $storeGuids = [];
-        $rawStores = $input['store_guids'] ?? $current['store_guids'];
-        if (!is_array($rawStores)) {
-            $rawStores = preg_split('/[\s,]+/', (string) $rawStores) ?: [];
+        if ($branches !== []) {
+            $storeGuids = $branches[0]['store_guids'];
+        } else {
+            $rawStores = $input['store_guids'] ?? $current['store_guids'];
+            $storeGuids = self::normalizeGuidList($rawStores);
+            $branches = [self::legacyBranch($storeGuids)];
         }
-        foreach ($rawStores as $guid) {
-            $guid = trim((string) $guid);
-            if ($guid !== '' && preg_match('/^[0-9a-f-]{8,}$/i', $guid)) {
-                $storeGuids[] = $guid;
-            }
-        }
-        $storeGuids = array_values(array_unique($storeGuids));
 
         $xml = new \SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><lightPortal/>');
         $storesNode = $xml->addChild('storeGuids');
         foreach ($storeGuids as $guid) {
             $storesNode->addChild('guid', $guid);
+        }
+
+        $branchesNode = $xml->addChild('branches');
+        foreach ($branches as $branch) {
+            $branchNode = $branchesNode->addChild('branch');
+            $branchNode->addAttribute('id', (string) $branch['id']);
+            $branchNode->addChild('name', (string) $branch['name']);
+            $branchNode->addChild('priceDisplay', (string) $branch['price_display']);
+            $branchStores = $branchNode->addChild('storeGuids');
+            foreach ($branch['store_guids'] as $guid) {
+                $branchStores->addChild('guid', (string) $guid);
+            }
         }
 
         $pcNode = $xml->addChild('priceChecker');
@@ -177,10 +197,68 @@ final class LocalSettingsStore
     /** @return list<string> */
     public static function storeGuids(): array
     {
-        $all = self::all();
-        $list = $all['store_guids'] ?? [];
+        $branch = self::defaultBranch();
 
-        return is_array($list) ? array_values(array_map('strval', $list)) : [];
+        return $branch['store_guids'];
+    }
+
+    /**
+     * @return list<array{id: string, name: string, price_display: string, store_guids: list<string>}>
+     */
+    public static function branches(): array
+    {
+        $all = self::all();
+        $branches = $all['branches'] ?? [];
+        if (!is_array($branches) || $branches === []) {
+            $legacy = $all['store_guids'] ?? [];
+
+            return [self::legacyBranch(is_array($legacy) ? $legacy : [])];
+        }
+
+        return array_values($branches);
+    }
+
+    /**
+     * @return array{id: string, name: string, price_display: string, store_guids: list<string>}
+     */
+    public static function defaultBranch(): array
+    {
+        $branches = self::branches();
+        if ($branches !== []) {
+            return $branches[0];
+        }
+
+        $all = self::all();
+        $legacy = $all['store_guids'] ?? [];
+
+        return self::legacyBranch(is_array($legacy) ? $legacy : []);
+    }
+
+    /**
+     * @return array{id: string, name: string, price_display: string, store_guids: list<string>}|null
+     */
+    public static function branchById(string $id): ?array
+    {
+        $id = strtolower(trim($id));
+        if ($id === '') {
+            return null;
+        }
+        foreach (self::branches() as $branch) {
+            if (strtolower((string) $branch['id']) === $id) {
+                return $branch;
+            }
+        }
+
+        return null;
+    }
+
+    public static function normalizePriceDisplay(mixed $value): string
+    {
+        $value = strtolower(trim((string) $value));
+
+        return in_array($value, [self::PRICE_SYP, self::PRICE_USD, self::PRICE_BOTH], true)
+            ? $value
+            : self::PRICE_BOTH;
     }
 
     /** @return list<array{guid: string, name: string}> */
@@ -210,6 +288,131 @@ final class LocalSettingsStore
         }
 
         return $out;
+    }
+
+    /**
+     * @return list<array{id: string, name: string, price_display: string, store_guids: list<string>}>
+     */
+    private static function readBranches(\SimpleXMLElement $xml): array
+    {
+        if (!isset($xml->branches->branch)) {
+            return [];
+        }
+
+        $branches = [];
+        $seen = [];
+        foreach ($xml->branches->branch as $node) {
+            $id = self::normalizeBranchId((string) ($node['id'] ?? ''));
+            if ($id === '' || isset($seen[$id])) {
+                continue;
+            }
+            $name = trim((string) ($node->name ?? ''));
+            $guids = [];
+            if (isset($node->storeGuids->guid)) {
+                foreach ($node->storeGuids->guid as $guidNode) {
+                    $guids[] = (string) $guidNode;
+                }
+            }
+            $seen[$id] = true;
+            $branches[] = [
+                'id' => $id,
+                'name' => $name !== '' ? self::clip($name, 80) : $id,
+                'price_display' => self::normalizePriceDisplay((string) ($node->priceDisplay ?? self::PRICE_BOTH)),
+                'store_guids' => self::normalizeGuidList($guids),
+            ];
+        }
+
+        return $branches;
+    }
+
+    /**
+     * @param array<string, mixed> $current
+     * @return list<array{id: string, name: string, price_display: string, store_guids: list<string>}>
+     */
+    private static function normalizeBranchesInput(mixed $raw, array $current): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+
+        $branches = [];
+        $seen = [];
+        $index = 1;
+        foreach ($raw as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            if (!empty($row['delete'])) {
+                continue;
+            }
+            $id = self::normalizeBranchId((string) ($row['id'] ?? ''));
+            if ($id === '' || isset($seen[$id])) {
+                $id = 'branch-' . $index;
+                while (isset($seen[$id])) {
+                    $index++;
+                    $id = 'branch-' . $index;
+                }
+            }
+            $name = trim((string) ($row['name'] ?? ''));
+            $seen[$id] = true;
+            $branches[] = [
+                'id' => $id,
+                'name' => $name !== '' ? self::clip($name, 80) : ('فرع ' . $index),
+                'price_display' => self::normalizePriceDisplay($row['price_display'] ?? self::PRICE_BOTH),
+                'store_guids' => self::normalizeGuidList($row['store_guids'] ?? []),
+            ];
+            $index++;
+        }
+
+        if ($branches === []) {
+            $existing = is_array($current['branches'] ?? null) ? $current['branches'] : [];
+            if ($existing !== []) {
+                return array_values($existing);
+            }
+        }
+
+        return $branches;
+    }
+
+    /**
+     * @param list<string>|mixed $guids
+     * @return array{id: string, name: string, price_display: string, store_guids: list<string>}
+     */
+    private static function legacyBranch(mixed $guids): array
+    {
+        return [
+            'id' => 'branch-1',
+            'name' => 'الفرع الرئيسي',
+            'price_display' => self::PRICE_BOTH,
+            'store_guids' => self::normalizeGuidList($guids),
+        ];
+    }
+
+    /** @return list<string> */
+    private static function normalizeGuidList(mixed $raw): array
+    {
+        if (!is_array($raw)) {
+            $raw = preg_split('/[\s,]+/', (string) $raw) ?: [];
+        }
+        $guids = [];
+        foreach ($raw as $guid) {
+            $guid = trim((string) $guid);
+            if ($guid !== '' && preg_match('/^[0-9a-f-]{8,}$/i', $guid)) {
+                $guids[] = $guid;
+            }
+        }
+
+        return array_values(array_unique($guids));
+    }
+
+    private static function normalizeBranchId(string $id): string
+    {
+        $id = strtolower(trim($id));
+        if ($id === '' || !preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $id)) {
+            return '';
+        }
+
+        return $id;
     }
 
     private static function clip(string $value, int $max): string

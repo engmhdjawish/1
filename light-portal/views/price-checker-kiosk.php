@@ -14,9 +14,17 @@ declare(strict_types=1);
 /** @var bool $showProductImage */
 /** @var string $catalogUrl */
 /** @var string $settingsUrl */
+/** @var string $branchName */
+/** @var string $priceDisplay */
+/** @var string $endpointBase */
 $catalogUrl = $catalogUrl ?? 'store.php';
 $settingsUrl = $settingsUrl ?? 'price-checker-settings.php';
 $showProductImage = $showProductImage ?? true;
+$branchName = $branchName ?? '';
+$priceDisplay = in_array(($priceDisplay ?? 'both'), ['syp', 'usd', 'both'], true) ? $priceDisplay : 'both';
+$endpointBase = $endpointBase ?? ($self . '?');
+$showSyp = $priceDisplay !== 'usd';
+$showUsd = $priceDisplay !== 'syp';
 ?>
 <!DOCTYPE html>
 <html dir="rtl" lang="ar">
@@ -64,6 +72,9 @@ $showProductImage = $showProductImage ?? true;
             <span class="logo-text hidden"><?= h($siteName) ?></span>
           <?php else: ?>
             <span class="logo-text"><?= h($siteName) ?></span>
+          <?php endif; ?>
+          <?php if ($branchName !== ''): ?>
+            <p class="lp-pc-branch-name"><?= h($branchName) ?></p>
           <?php endif; ?>
           <div class="lp-pc-header-links">
             <a href="<?= h($catalogUrl) ?>" class="lp-pc-catalog-link" title="كتالوج المعرض">الكتالوج</a>
@@ -208,8 +219,8 @@ $showProductImage = $showProductImage ?? true;
             <div id="product-image-empty" class="pc-product-image-empty">لا توجد صورة</div>
           </div>
         </div>
-        <div id="product-prices-normal" class="pc-prices-normal">
-        <div id="price-card-sp" class="pc-price-card pc-price-card--syp">
+        <div id="product-prices-normal" class="pc-prices-normal<?= $priceDisplay === 'both' ? '' : ' pc-prices-normal--single' ?>">
+        <div id="price-card-sp" class="pc-price-card pc-price-card--syp<?= $showSyp ? '' : ' hidden' ?>"<?= $showSyp ? '' : ' hidden' ?>>
           <div class="pc-price-card__body pc-price-card__body--syp">
             <span class="pc-price-card__currency pc-price-card__currency--syp">SYP</span>
             <div class="pc-price-stack">
@@ -224,7 +235,7 @@ $showProductImage = $showProductImage ?? true;
             <div id="price-sp-box" class="pc-price-stack__value pc-price-stack__value--footer text-white">0</div>
           </div>
         </div>
-        <div id="price-card-usd" class="pc-price-card pc-price-card--usd">
+        <div id="price-card-usd" class="pc-price-card pc-price-card--usd<?= $showUsd ? '' : ' hidden' ?>"<?= $showUsd ? '' : ' hidden' ?>>
           <div class="pc-price-card__body pc-price-card__body--usd">
             <span class="pc-price-card__currency pc-price-card__currency--usd">USD</span>
             <div class="pc-price-stack">
@@ -288,18 +299,19 @@ $showProductImage = $showProductImage ?? true;
 
   <script>
     window.PRICE_CHECKER = {
-      apiUrl: <?= json_encode($self . '?action=lookup&barcode=', JSON_UNESCAPED_UNICODE) ?>,
-      warmupUrl: <?= json_encode($self . '?action=warmup', JSON_UNESCAPED_UNICODE) ?>,
-      promoUrl: <?= json_encode($self . '?action=slideshow', JSON_UNESCAPED_UNICODE) ?>,
-      storeQtyUrl: <?= json_encode($self . '?action=store-quantities&guid=', JSON_UNESCAPED_UNICODE) ?>,
-      searchUrl: <?= json_encode($self . '?action=search&q=', JSON_UNESCAPED_UNICODE) ?>,
-      lookupGuidUrl: <?= json_encode($self . '?action=lookup-guid&guid=', JSON_UNESCAPED_UNICODE) ?>,
+      apiUrl: <?= json_encode($endpointBase . '&action=lookup&barcode=', JSON_UNESCAPED_UNICODE) ?>,
+      warmupUrl: <?= json_encode($endpointBase . '&action=warmup', JSON_UNESCAPED_UNICODE) ?>,
+      promoUrl: <?= json_encode($endpointBase . '&action=slideshow', JSON_UNESCAPED_UNICODE) ?>,
+      storeQtyUrl: <?= json_encode($endpointBase . '&action=store-quantities&guid=', JSON_UNESCAPED_UNICODE) ?>,
+      searchUrl: <?= json_encode($endpointBase . '&action=search&q=', JSON_UNESCAPED_UNICODE) ?>,
+      lookupGuidUrl: <?= json_encode($endpointBase . '&action=lookup-guid&guid=', JSON_UNESCAPED_UNICODE) ?>,
       displaySeconds: <?= (int) $displaySec ?>,
       errorSeconds: <?= (int) $errorSec ?>,
       promoInterval: <?= (int) $promoInterval ?>,
       promoShowPrice: <?= $promoShowPrice ? 'true' : 'false' ?>,
       slideshowEnabled: <?= $slideshowEnabled ? 'true' : 'false' ?>,
-      showProductImage: <?= $showProductImage ? 'true' : 'false' ?>
+      showProductImage: <?= $showProductImage ? 'true' : 'false' ?>,
+      priceDisplay: <?= json_encode($priceDisplay, JSON_UNESCAPED_UNICODE) ?>
     };
   </script>
   <script src="assets/price-checker.js" defer></script>

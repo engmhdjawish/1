@@ -5,10 +5,13 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/bootstrap.php';
 require dirname(__DIR__) . '/views/helpers.php';
 
+use LightPortal\LocalSettingsStore;
 use LightPortal\PriceCheckerService;
 
 $self = basename((string) ($_SERVER['SCRIPT_NAME'] ?? 'price-checker.php'));
 $action = trim((string) ($_GET['action'] ?? ''));
+$branch = PriceCheckerService::bindRequest();
+$branchQuery = 'branch=' . rawurlencode((string) $branch['id']);
 
 if ($action !== '') {
     ini_set('display_errors', '0');
@@ -160,8 +163,34 @@ if (!(bool) ($config['enabled'] ?? true)) {
     exit;
 }
 
+if (PriceCheckerService::needsBranchChoice()) {
+    $branches = LocalSettingsStore::branches();
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo '<title>اختيار الفرع</title><link rel="stylesheet" href="css/price-checker-settings.css"></head>';
+    echo '<body class="lp-pc-settings"><main class="lp-card" style="max-width:36rem;margin:3rem auto">';
+    echo '<h1>اختر فرع هذه الشاشة</h1>';
+    echo '<p class="lp-card__hint">كل فرع له مستودعاته والسعر الذي يظهر للزبون.</p>';
+    echo '<div class="lp-branch-choice">';
+    foreach ($branches as $choice) {
+        $href = $self . '?branch=' . rawurlencode((string) $choice['id']);
+        $priceLabel = match ((string) $choice['price_display']) {
+            'syp' => 'سعر سوري',
+            'usd' => 'سعر دولار',
+            default => 'سوري ودولار',
+        };
+        echo '<a class="lp-btn lp-btn--primary" href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '">';
+        echo htmlspecialchars((string) $choice['name'], ENT_QUOTES, 'UTF-8') . ' · ' . htmlspecialchars($priceLabel, ENT_QUOTES, 'UTF-8');
+        echo '</a>';
+    }
+    echo '</div></main></body></html>';
+    exit;
+}
+
 $siteName = PriceCheckerService::siteName();
 $pageTitle = (string) $config['page_title_ar'];
+$branchName = (string) ($config['branch_name'] ?? '');
+$priceDisplay = (string) ($config['price_display'] ?? 'both');
 $logoUrl = '';
 $displaySec = (int) $config['display_seconds'];
 $errorSec = (int) $config['error_display_seconds'];
@@ -171,5 +200,6 @@ $slideshowEnabled = (bool) $config['slideshow_enabled'];
 $showProductImage = (bool) ($config['show_product_image'] ?? true);
 $catalogUrl = 'store.php';
 $settingsUrl = 'price-checker-settings.php';
+$endpointBase = $self . '?' . $branchQuery;
 
 require dirname(__DIR__) . '/views/price-checker-kiosk.php';

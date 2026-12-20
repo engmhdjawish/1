@@ -87,6 +87,7 @@ if ($action === 'slideshow') {
 
 $config = PriceCheckerService::config();
 $clientIp = PriceCheckerService::clientIp();
+$branch = PriceCheckerService::bindBranchContext();
 
 if (!PriceCheckerService::isEnabled()) {
     http_response_code(503);
@@ -121,5 +122,9 @@ $errorSec = (int) ($config['error_display_seconds'] ?? 5);
 $promoInterval = (int) ($config['slideshow_interval_ms'] ?? 20000);
 $promoShowPrice = (bool) ($config['slideshow_show_price'] ?? true);
 $slideshowEnabled = (bool) ($config['slideshow_enabled'] ?? true);
+$priceDisplay = PriceCheckerService::priceDisplay();
+$branchName = is_array($branch) ? trim((string) ($branch['name_ar'] ?? '')) : '';
+$branchSlug = is_array($branch) ? trim((string) ($branch['slug'] ?? '')) : '';
+$endpointBase = $self . ($branchSlug !== '' ? ('?branch=' . rawurlencode($branchSlug)) : '?');
 
 require dirname(__DIR__) . '/views/price-checker-kiosk.php';
