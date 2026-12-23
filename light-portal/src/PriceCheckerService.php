@@ -119,7 +119,7 @@ final class PriceCheckerService
         }
 
         $storesKey = implode(',', self::activeStoreGuids());
-        $cacheKey = hash('sha256', 'lp-pc|v3|' . self::activeBranch()['id'] . '|' . strtolower($barcode) . '|' . $storesKey);
+        $cacheKey = hash('sha256', 'lp-pc|v4|' . self::activeBranch()['id'] . '|' . strtolower($barcode) . '|' . $storesKey);
         $cached = self::readBarcodeCache($cacheKey);
         if ($cached !== null) {
             return $cached;
@@ -130,7 +130,7 @@ final class PriceCheckerService
             return null;
         }
 
-        $result = self::mapLookupMaterial($material);
+        $result = self::withBranchQuantity(self::mapLookupMaterial($material));
         self::writeBarcodeCache($cacheKey, $result);
 
         return $result;
@@ -218,13 +218,16 @@ final class PriceCheckerService
     /** @return array<string, mixed>|null */
     private static function fetchMaterialByBarcode(string $barcode): ?array
     {
-        foreach ([3, 12] as $pageSize) {
-            $response = AmineClient::get('/api/materials', self::withStoreScope([
+        // Price lookup must find the material even when the branch warehouses
+        // currently hold zero stock. Store scope stays on the quantity only.
+        $pageSize = 50;
+        for ($page = 1; $page <= 4; $page++) {
+            $response = AmineClient::get('/api/materials', [
                 'keyword' => $barcode,
-                'page' => 1,
+                'page' => $page,
                 'pageSize' => $pageSize,
                 'includeTotalCount' => 'false',
-            ]), 12);
+            ], 12);
 
             if (!($response['ok'] ?? false)) {
                 $message = is_array($response['data'] ?? null)
@@ -238,7 +241,7 @@ final class PriceCheckerService
             if ($material !== null) {
                 return $material;
             }
-            if ($items === []) {
+            if (count($items) < $pageSize) {
                 return null;
             }
         }
@@ -253,9 +256,14 @@ final class PriceCheckerService
             if (!is_array($item)) {
                 continue;
             }
-            foreach (['barcode', 'barCode', 'barCode2', 'barCode3', 'materialCode', 'code'] as $field) {
+            foreach ([
+                'barcode', 'Barcode', 'barCode', 'BarCode',
+                'barcode2', 'Barcode2', 'barCode2', 'BarCode2',
+                'barcode3', 'Barcode3', 'barCode3', 'BarCode3',
+                'materialCode', 'MaterialCode', 'code', 'Code',
+            ] as $field) {
                 $value = trim((string) ($item[$field] ?? ''));
-                if ($value !== '' && strcasecmp($value, $barcode) === 0) {
+                if ($value !== '' && self::codesMatch($value, $barcode)) {
                     return $item;
                 }
             }
@@ -338,12 +346,12 @@ final class PriceCheckerService
         }
         $limit = max(1, min(24, $limit));
 
-        $response = AmineClient::get('/api/materials', self::withStoreScope([
+        $response = AmineClient::get('/api/materials', [
             'keyword' => $query,
             'page' => 1,
             'pageSize' => $limit,
             'includeTotalCount' => 'false',
-        ]), 20);
+        ], 20);
 
         if (!($response['ok'] ?? false)) {
             throw new \RuntimeException((string) ($response['error'] ?? 'تعذر البحث في المواد'));
@@ -357,7 +365,9 @@ final class PriceCheckerService
             }
             $mapped = self::mapLookupMaterial($row);
             $mapped['barcodeHint'] = trim((string) (
-                $row['barCode'] ?? $row['BarCode'] ?? $row['barcode'] ?? $row['materialCode'] ?? $row['MaterialCode'] ?? ''
+                $row['barcode'] ?? $row['Barcode'] ?? $row['barCode'] ?? $row['BarCode']
+                ?? $row['barcode2'] ?? $row['barCode2'] ?? $row['BarCode2']
+                ?? $row['materialCode'] ?? $row['MaterialCode'] ?? ''
             ));
             $out[] = $mapped;
         }
@@ -373,12 +383,59 @@ final class PriceCheckerService
             return null;
         }
 
-        $response = AmineClient::get('/api/materials/' . rawurlencode($materialGuid), self::withStoreScope([]), 20);
+        $response = AmineClient::get('/api/materials/' . rawurlencode($materialGuid), [], 20);
         if (!($response['ok'] ?? false) || !is_array($response['data'] ?? null)) {
             return null;
         }
 
-        return self::mapLookupMaterial($response['data']);
+        return self::withBranchQuantity(self::mapLookupMaterial($response['data']));
+    }
+
+    /**
+     * Keep the branch warehouse total on the price screen without hiding the material.
+     *
+     * @param array<string, mixed> $mapped
+     * @return array<string, mixed>
+     */
+    private static function withBranchQuantity(array $mapped): array
+    {
+        if (self::activeStoreGuids() === []) {
+            return $mapped;
+        }
+
+        $guid = trim((string) ($mapped['materialGuid'] ?? ''));
+        $quantity = 0.0;
+        if ($guid !== '') {
+            try {
+                foreach (self::storeQuantities($guid) as $row) {
+                    $quantity += (float) ($row['quantity'] ?? 0);
+                }
+            } catch (\Throwable) {
+                $quantity = 0.0;
+            }
+        }
+
+        $mapped['availableQuantity'] = $quantity;
+        $mapped['availableQunatity'] = $quantity;
+
+        return $mapped;
+    }
+
+    private static function codesMatch(string $stored, string $query): bool
+    {
+        $stored = trim($stored);
+        $query = trim($query);
+        if ($stored === '' || $query === '') {
+            return false;
+        }
+        if (strcasecmp($stored, $query) === 0) {
+            return true;
+        }
+
+        $storedCompact = preg_replace('/\s+/', '', $stored) ?? $stored;
+        $queryCompact = preg_replace('/\s+/', '', $query) ?? $query;
+
+        return strcasecmp($storedCompact, $queryCompact) === 0;
     }
 
     /** @param array<string, mixed> $material @return array<string, mixed> */

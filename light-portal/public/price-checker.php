@@ -117,7 +117,7 @@ if ($action === 'search') {
     }
     try {
         echo json_encode([
-            'items' => PriceCheckerService::searchMaterials($q, 12),
+            'items' => PriceCheckerService::searchMaterials($q, 24),
         ], JSON_UNESCAPED_UNICODE);
     } catch (Throwable $e) {
         http_response_code(502);

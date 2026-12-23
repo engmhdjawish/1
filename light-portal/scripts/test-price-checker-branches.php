@@ -76,7 +76,9 @@ try {
     $assert(($config['store_guids'] ?? []) === [$storeB], 'kiosk quantities use the branch warehouses');
 
     $scoped = PriceCheckerService::withStoreScope(['page' => 1]);
-    $assert(($scoped['storeGuids'] ?? '') === $storeB, 'material lookup is scoped to the branch warehouses');
+    $assert(($scoped['storeGuids'] ?? '') === $storeB, 'branch warehouse scope stays available for quantity totals');
+    $lookupSource = (string) file_get_contents(dirname(__DIR__) . '/src/PriceCheckerService.php');
+    $assert(str_contains($lookupSource, 'withBranchQuantity'), 'displayed quantity still uses the branch warehouses');
 
     $_GET = [];
     $_COOKIE[PriceCheckerService::BRANCH_COOKIE] = 'branch-1';

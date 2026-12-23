@@ -44,4 +44,8 @@ $js = (string) file_get_contents($root . '/public/assets/price-checker.js');
 $assert(str_contains($js, 'SHOW_SYP'), 'kiosk script hides Syrian price when the branch asks');
 $assert(str_contains($js, 'SHOW_USD'), 'kiosk script hides dollar price when the branch asks');
 
+$service = (string) file_get_contents($root . '/src/Services/PriceCheckerService.php');
+$assert(str_contains($service, 'withBranchQuantity'), 'portal lookup keeps branch warehouse quantity');
+$assert(!str_contains($service, "\$query['storeGuids'] = implode(',', \$storeGuids);"), 'portal barcode lookup is not limited to in-stock branch warehouses');
+
 exit($failed === 0 ? 0 : 1);

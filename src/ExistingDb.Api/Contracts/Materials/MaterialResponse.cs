@@ -7,6 +7,8 @@ public sealed record MaterialResponse(
     string? MaterialCode,
     string? LatinName,
     string? Barcode,
+    string? Barcode2,
+    string? Barcode3,
     string? PrimaryUnit,
     string? PackageUnit,
     double? PackageConversionFactor,

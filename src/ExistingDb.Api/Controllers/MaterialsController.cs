@@ -763,6 +763,8 @@ public sealed class MaterialsController(
             material.Code,
             material.LatinName,
             material.BarCode,
+            material.BarCode2,
+            material.BarCode3,
             material.Unity,
             material.Unit2,
             material.Unit2Fact,
