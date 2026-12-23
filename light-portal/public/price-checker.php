@@ -198,6 +198,7 @@ $promoInterval = (int) $config['slideshow_interval_ms'];
 $promoShowPrice = (bool) $config['slideshow_show_price'];
 $slideshowEnabled = (bool) $config['slideshow_enabled'];
 $showProductImage = (bool) ($config['show_product_image'] ?? true);
+$fonts = is_array($config['fonts'] ?? null) ? $config['fonts'] : [];
 $catalogUrl = 'store.php';
 $settingsUrl = 'price-checker-settings.php';
 $endpointBase = $self . '?' . $branchQuery;

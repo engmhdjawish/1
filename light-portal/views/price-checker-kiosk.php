@@ -25,6 +25,9 @@ $priceDisplay = in_array(($priceDisplay ?? 'both'), ['syp', 'usd', 'both'], true
 $endpointBase = $endpointBase ?? ($self . '?');
 $showSyp = $priceDisplay !== 'usd';
 $showUsd = $priceDisplay !== 'syp';
+$fonts = \LightPortal\PriceCheckerFonts::normalize($fonts ?? []);
+$fontCss = \LightPortal\PriceCheckerFonts::css($fonts);
+$fontStylesheet = \LightPortal\PriceCheckerFonts::stylesheetUrl($fonts);
 ?>
 <!DOCTYPE html>
 <html dir="rtl" lang="ar">
@@ -53,6 +56,12 @@ $showUsd = $priceDisplay !== 'syp';
     };
   </script>
   <link rel="stylesheet" href="css/price-checker.css" />
+  <?php if ($fontStylesheet !== ''): ?>
+    <link rel="stylesheet" href="<?= h($fontStylesheet) ?>" />
+  <?php endif; ?>
+  <?php if ($fontCss !== ''): ?>
+    <style id="pc-font-overrides"><?= $fontCss ?></style>
+  <?php endif; ?>
 </head>
 <body class="text-on-surface bg-surface">
 
@@ -109,11 +118,11 @@ $showUsd = $priceDisplay !== 'syp';
             <p id="promo-name" class="font-extrabold text-zinc-900 leading-snug line-clamp-2"></p>
             <div class="flex gap-2">
               <div id="promo-price-sp-box" class="hidden flex-1 bg-primary/10 border border-primary/15 text-center">
-                <p class="text-primary font-bold">ل.س</p>
+                <p id="promo-price-sp-label" class="text-primary font-bold">ل.س</p>
                 <p id="promo-price-sp" class="font-extrabold text-primary tabular-nums leading-none"></p>
               </div>
               <div id="promo-price-usd-box" class="hidden flex-1 bg-tertiary/10 border border-tertiary/15 text-center">
-                <p class="text-tertiary font-bold">USD</p>
+                <p id="promo-price-usd-label" class="text-tertiary font-bold">USD</p>
                 <p id="promo-price-usd" class="font-extrabold text-tertiary tabular-nums leading-none"></p>
               </div>
             </div>
@@ -197,8 +206,8 @@ $showUsd = $priceDisplay !== 'syp';
         <?php endif; ?>
       </div>
       <div class="flex flex-col items-start gap-0.5 flex-1 overflow-hidden ml-4 min-w-0">
-        <h1 id="product-badge-name" class="text-zinc-900 font-extrabold text-2xl md:text-4xl lg:text-5xl leading-tight break-words line-clamp-2 w-full">اسم المنتج</h1>
-        <p id="product-barcode" class="font-mono text-xs md:text-sm text-zinc-400 truncate w-full"></p>
+        <h1 id="product-badge-name" class="pc-product-name text-zinc-900 font-extrabold leading-tight break-words line-clamp-2 w-full">اسم المنتج</h1>
+        <p id="product-barcode" class="pc-product-barcode font-mono text-zinc-400 truncate w-full"></p>
       </div>
       <div class="absolute bottom-0 left-0 w-full h-1.5 bg-zinc-100">
         <div id="product-progress-bar" class="h-full bg-primary" style="width:100%"></div>

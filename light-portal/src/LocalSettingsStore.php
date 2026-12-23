@@ -32,6 +32,7 @@ final class LocalSettingsStore
                 'slideshow_interval_ms' => 20000,
                 'slideshow_show_price' => true,
                 'show_product_image' => true,
+                'fonts' => PriceCheckerFonts::defaults(),
             ],
         ];
     }
@@ -90,6 +91,9 @@ final class LocalSettingsStore
             $pc['slideshow_interval_ms'] = self::xmlInt($node->slideshowIntervalMs ?? null, 3000, 120000, (int) $pc['slideshow_interval_ms']);
             $pc['slideshow_show_price'] = self::xmlBool($node->slideshowShowPrice ?? null, (bool) $pc['slideshow_show_price']);
             $pc['show_product_image'] = self::xmlBool($node->showProductImage ?? null, (bool) $pc['show_product_image']);
+            $pc['fonts'] = PriceCheckerFonts::fromXml($node->fonts ?? null);
+        } else {
+            $pc['fonts'] = PriceCheckerFonts::defaults();
         }
 
         if ($branches === []) {
@@ -132,6 +136,11 @@ final class LocalSettingsStore
                 $pc[$key] = (bool) $pcIn[$key];
             }
         }
+        if (array_key_exists('fonts', $pcIn)) {
+            $pc['fonts'] = PriceCheckerFonts::normalize($pcIn['fonts']);
+        } elseif (!is_array($pc['fonts'] ?? null)) {
+            $pc['fonts'] = PriceCheckerFonts::defaults();
+        }
 
         $branches = self::normalizeBranchesInput($input['branches'] ?? null, $current);
         $storeGuids = [];
@@ -171,6 +180,7 @@ final class LocalSettingsStore
         $pcNode->addChild('slideshowIntervalMs', (string) (int) $pc['slideshow_interval_ms']);
         $pcNode->addChild('slideshowShowPrice', $pc['slideshow_show_price'] ? '1' : '0');
         $pcNode->addChild('showProductImage', $pc['show_product_image'] ? '1' : '0');
+        PriceCheckerFonts::writeXml($pcNode, is_array($pc['fonts'] ?? null) ? $pc['fonts'] : []);
 
         $path = self::path();
         $dir = dirname($path);

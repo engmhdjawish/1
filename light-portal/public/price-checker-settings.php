@@ -34,6 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'slideshow_interval_ms' => (int) ($_POST['slideshow_interval_ms'] ?? 20000),
                     'slideshow_show_price' => isset($_POST['slideshow_show_price']),
                     'show_product_image' => isset($_POST['show_product_image']),
+                    'fonts' => is_array($_POST['fonts'] ?? null) ? $_POST['fonts'] : [],
                 ],
             ]);
             PriceCheckerService::clearCaches();
@@ -50,6 +51,13 @@ $branches = LocalSettingsStore::branches();
 $stores = LocalSettingsStore::listStores();
 $settingsPath = LocalSettingsStore::path();
 $appName = (string) light_config('app_name', 'جاويش — كتالوج المعرض');
+$fonts = \LightPortal\PriceCheckerFonts::normalize($pc['fonts'] ?? []);
+$fontElements = \LightPortal\PriceCheckerFonts::elements();
+$fontFamilies = \LightPortal\PriceCheckerFonts::families();
+$fontGroups = [];
+foreach ($fontElements as $key => $element) {
+    $fontGroups[$element['group']][$key] = $element;
+}
 
 $priceLabels = [
     LocalSettingsStore::PRICE_SYP => 'سوري فقط',
@@ -65,6 +73,10 @@ $priceLabels = [
   <title>إعدادات فاحص الأسعار — <?= h($appName) ?></title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,500,0,0">
   <link rel="stylesheet" href="css/price-checker-settings.css">
+  <?php $settingsFontStylesheet = \LightPortal\PriceCheckerFonts::stylesheetUrl($fonts); ?>
+  <?php if ($settingsFontStylesheet !== ''): ?>
+    <link rel="stylesheet" href="<?= h($settingsFontStylesheet) ?>">
+  <?php endif; ?>
 </head>
 <body class="lp-pc-settings">
   <header class="lp-pc-settings__top">
@@ -184,6 +196,54 @@ $priceLabels = [
     </section>
 
     <section class="lp-card">
+      <div class="lp-card__head">
+        <div>
+          <h2>الخط وحجم الخط</h2>
+          <p class="lp-card__hint">كل جزء من الشاشة له خطه وحجمه. اترك الحجم فارغاً ليبقى الحجم التلقائي الحالي. الحجم بالبكسل، من <?= (int) \LightPortal\PriceCheckerFonts::MIN_SIZE ?> إلى <?= (int) \LightPortal\PriceCheckerFonts::MAX_SIZE ?>. خطا Cairo و Noto Sans Arabic يُحمَّلان من الإنترنت عند اختيارهما، وباقي الخطوط من خطوط ويندوز.</p>
+        </div>
+        <button type="button" class="lp-btn lp-btn--ghost" id="reset-fonts-btn">إعادة الخطوط للافتراضي</button>
+      </div>
+      <?php foreach ($fontGroups as $groupName => $groupElements): ?>
+        <h3 class="lp-font-group"><?= h((string) $groupName) ?></h3>
+        <div class="lp-font-head" aria-hidden="true">
+          <span>الجزء</span>
+          <span>الخط</span>
+          <span>الحجم</span>
+        </div>
+        <?php foreach ($groupElements as $key => $element): ?>
+          <?php $fontRow = $fonts[$key] ?? ['family' => '', 'size' => 0]; ?>
+          <div class="lp-font-row" data-font-row>
+            <div>
+              <strong><?= h((string) $element['label']) ?></strong>
+              <?php
+                $sampleStyle = '';
+                if ((string) $fontRow['family'] !== '') {
+                    $sampleStyle .= 'font-family:' . \LightPortal\PriceCheckerFonts::cssFamily((string) $fontRow['family']) . ';';
+                }
+                if ((int) $fontRow['size'] > 0) {
+                    $sampleStyle .= 'font-size:' . (int) $fontRow['size'] . 'px;';
+                }
+              ?>
+              <span class="lp-font-sample" data-font-sample<?= $sampleStyle !== '' ? ' style="' . h($sampleStyle) . '"' : '' ?>><?= h((string) $element['sample']) ?></span>
+            </div>
+            <label class="lp-field lp-field--compact">
+              <span class="lp-sr">الخط</span>
+              <select name="fonts[<?= h((string) $key) ?>][family]" data-font-family>
+                <?php foreach ($fontFamilies as $familyValue => $familyLabel): ?>
+                  <option value="<?= h((string) $familyValue) ?>"<?= (string) $fontRow['family'] === (string) $familyValue ? ' selected' : '' ?>><?= h((string) $familyLabel) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </label>
+            <label class="lp-field lp-field--compact">
+              <span class="lp-sr">الحجم</span>
+              <input type="number" name="fonts[<?= h((string) $key) ?>][size]" data-font-size min="<?= (int) \LightPortal\PriceCheckerFonts::MIN_SIZE ?>" max="<?= (int) \LightPortal\PriceCheckerFonts::MAX_SIZE ?>" placeholder="تلقائي" value="<?= (int) $fontRow['size'] > 0 ? (int) $fontRow['size'] : '' ?>">
+            </label>
+          </div>
+        <?php endforeach; ?>
+      <?php endforeach; ?>
+    </section>
+
+    <section class="lp-card">
       <h2>إعلانات الانتظار</h2>
       <label class="lp-check lp-check--row">
         <input type="checkbox" name="slideshow_enabled" value="1"<?= !empty($pc['slideshow_enabled']) ? ' checked' : '' ?>>
@@ -294,6 +354,41 @@ $priceLabels = [
         list.appendChild(card);
         bindRemove(card);
         name.focus();
+      });
+    })();
+
+    (function () {
+      const rows = document.querySelectorAll('[data-font-row]');
+      const resetBtn = document.getElementById('reset-fonts-btn');
+      const stacks = {
+        '': '',
+        'Cairo': '"Cairo", Tahoma, sans-serif',
+        'Noto Sans Arabic': '"Noto Sans Arabic", Tahoma, sans-serif',
+        'Courier New': '"Courier New", ui-monospace, monospace'
+      };
+
+      function preview(row) {
+        const sample = row.querySelector('[data-font-sample]');
+        const family = row.querySelector('[data-font-family]')?.value || '';
+        const size = row.querySelector('[data-font-size]')?.value || '';
+        if (!sample) return;
+        sample.style.fontFamily = family ? (stacks[family] || ('"' + family + '", Tahoma, sans-serif')) : '';
+        sample.style.fontSize = size ? (size + 'px') : '';
+      }
+
+      rows.forEach((row) => {
+        row.querySelector('[data-font-family]')?.addEventListener('change', () => preview(row));
+        row.querySelector('[data-font-size]')?.addEventListener('input', () => preview(row));
+      });
+
+      resetBtn?.addEventListener('click', () => {
+        rows.forEach((row) => {
+          const family = row.querySelector('[data-font-family]');
+          const size = row.querySelector('[data-font-size]');
+          if (family) family.value = '';
+          if (size) size.value = '';
+          preview(row);
+        });
       });
     })();
   </script>

@@ -105,7 +105,7 @@ body.lp-pc-settings {
 .lp-pc-settings__form {
   display: grid;
   gap: 1rem;
-  max-width: 52rem;
+  max-width: 72rem;
 }
 
 .lp-card {
@@ -243,13 +243,66 @@ body.lp-pc-settings {
   font-size: 0.875rem;
 }
 
-.lp-field input {
+.lp-field input,
+.lp-field select {
   min-height: 2.75rem;
   border: 1px solid var(--lp-line);
   border-radius: 0.75rem;
   padding: 0 0.85rem;
   font: inherit;
   font-weight: 600;
+  background: #fff;
+}
+
+.lp-font-group {
+  margin: 1rem 0 0.45rem;
+  font-size: 0.95rem;
+}
+
+.lp-font-head,
+.lp-font-row {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1.5fr) minmax(10rem, 1fr) 7.5rem;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.lp-font-head {
+  color: var(--lp-muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 0 0.15rem 0.25rem;
+}
+
+.lp-font-row {
+  padding: 0.55rem 0.15rem;
+  border-top: 1px solid var(--lp-line);
+}
+
+.lp-font-row strong {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.lp-font-sample {
+  display: block;
+  margin-top: 0.15rem;
+  color: #334155;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.lp-field--compact {
+  margin: 0;
+}
+
+.lp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 
 .lp-grid-2 {
@@ -272,7 +325,13 @@ body.lp-pc-settings {
 }
 
 @media (max-width: 640px) {
-  .lp-grid-2 {
+  .lp-grid-2,
+  .lp-font-head,
+  .lp-font-row {
     grid-template-columns: 1fr;
+  }
+
+  .lp-font-head {
+    display: none;
   }
 }
