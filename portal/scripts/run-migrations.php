@@ -89,6 +89,7 @@ $ordered = [
     '030-store-staff-images-view.sql',
     '031-offer-qty-caps-and-analytics.sql',
     '032-material-image-assign-jobs.sql',
+    '033-price-checker-branches.sql',
 ];
 
 $files = [];

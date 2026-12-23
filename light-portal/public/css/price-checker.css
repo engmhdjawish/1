@@ -409,6 +409,15 @@ body.pc-show-manual-entry .pc-barcode-form {
   container-name: pc-prices;
 }
 
+.pc-prices-normal--single {
+  grid-template-rows: 1fr;
+}
+
+.pc-price-card.hidden,
+.pc-price-card[hidden] {
+  display: none !important;
+}
+
 .pc-price-card {
   display: flex;
   flex-direction: column;
@@ -670,6 +679,13 @@ body.pc-show-manual-entry .pc-barcode-form {
   color: #005990;
 }
 
+.lp-pc-branch-name {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #005990;
+}
+
 .lp-pc-header-links {
   display: flex;
   flex-wrap: wrap;
@@ -717,6 +733,23 @@ body.pc-show-manual-entry .pc-barcode-form {
 #state-product .pc-product-header img {
   height: clamp(2.25rem, 6vh, 3.5rem) !important;
   max-width: clamp(4.5rem, 12vw, 7.5rem) !important;
+}
+
+#product-badge-name {
+  font-size: clamp(1.5rem, 4.2vh, 3rem);
+}
+
+#product-badge-name.pc-product-name--long {
+  font-size: clamp(1.25rem, 3.4vh, 1.875rem);
+}
+
+#product-badge-name.pc-product-name--pending {
+  color: #71717a;
+  font-size: clamp(1.35rem, 3.2vh, 1.875rem);
+}
+
+#product-barcode {
+  font-size: clamp(0.75rem, 1.6vh, 0.875rem);
 }
 
 .pc-result-layout {

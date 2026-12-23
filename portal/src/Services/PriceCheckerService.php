@@ -235,12 +235,35 @@ final class PriceCheckerService
     public static function isIpAllowed(?string $ip = null): bool
     {
         $ip = trim($ip ?? self::clientIp());
-        $allowed = self::allowedIps();
-        if ($allowed === [] || $ip === '') {
+        if ($ip === '') {
             return false;
         }
+        if (in_array($ip, self::allowedIps(), true)) {
+            return true;
+        }
 
-        return in_array($ip, $allowed, true);
+        return PriceCheckerBranchService::ipBelongsToEnabledBranch($ip);
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function bindBranchContext(): ?array
+    {
+        return PriceCheckerBranchService::resolveForRequest(self::allowedIps());
+    }
+
+    public static function priceDisplay(): string
+    {
+        self::bindBranchContext();
+
+        return PriceCheckerBranchService::activePriceDisplay();
+    }
+
+    /** @return list<string> */
+    public static function activeStoreGuids(): array
+    {
+        self::bindBranchContext();
+
+        return PriceCheckerBranchService::activeStoreGuids();
     }
 
     public static function publicUrl(): string
@@ -281,12 +304,17 @@ final class PriceCheckerService
     private static function fetchMaterialByBarcode(string $barcode): ?array
     {
         foreach ([3, 12] as $pageSize) {
-            $response = ApiClient::get('/api/materials', [
+            $query = [
                 'keyword' => $barcode,
                 'page' => 1,
                 'pageSize' => $pageSize,
                 'includeTotalCount' => 'false',
-            ], 12);
+            ];
+            $storeGuids = self::activeStoreGuids();
+            if ($storeGuids !== []) {
+                $query['storeGuids'] = implode(',', $storeGuids);
+            }
+            $response = ApiClient::get('/api/materials', $query, 12);
 
             if (!($response['ok'] ?? false)) {
                 $message = is_array($response['data'] ?? null)
@@ -397,7 +425,7 @@ final class PriceCheckerService
         }
 
         try {
-            $fetched = MaterialBatchService::fetchByGuids([$guid], 12);
+            $fetched = MaterialBatchService::fetchByGuids([$guid], 12, self::activeStoreGuids());
             $full = $fetched[$guid] ?? null;
             if (is_array($full)) {
                 return self::normalizeMaterialRow(array_merge($material, $full));
@@ -424,7 +452,10 @@ final class PriceCheckerService
 
     private static function barcodeCacheKey(string $barcode): string
     {
-        return hash('sha256', 'v4|' . strtolower(trim($barcode)));
+        $branch = PriceCheckerBranchService::active();
+        $branchKey = is_array($branch) ? (string) ($branch['slug'] ?? '') : '';
+
+        return hash('sha256', 'v5|' . $branchKey . '|' . implode(',', self::activeStoreGuids()) . '|' . strtolower(trim($barcode)));
     }
 
     /** @return array<string, mixed>|null */
@@ -628,6 +659,9 @@ final class PriceCheckerService
     /** @param array<string, mixed> $rules @return list<array<string, mixed>> */
     private static function fetchFilteredMaterials(array $rules, int $pageSize): array
     {
+        $rules['store_guids'] = self::scopedStoreGuids(
+            is_array($rules['store_guids'] ?? null) ? $rules['store_guids'] : []
+        );
         $query = HomeSectionService::materialsListQuery($rules, $pageSize);
         $response = ApiClient::get('/api/materials', $query, 25);
         if (!($response['ok'] ?? false)) {
@@ -649,7 +683,7 @@ final class PriceCheckerService
 
         shuffle($guids);
         $tryGuids = array_slice($guids, 0, min(count($guids), max($maxProducts * 3, $maxProducts)));
-        $materialsByGuid = MaterialBatchService::fetchByGuids($tryGuids, 20);
+        $materialsByGuid = MaterialBatchService::fetchByGuids($tryGuids, 20, self::activeStoreGuids());
         $candidates = [];
         foreach ($tryGuids as $guid) {
             $item = $materialsByGuid[$guid] ?? null;
@@ -903,6 +937,38 @@ final class PriceCheckerService
         return mb_substr($value, 0, $max);
     }
 
+    /**
+     * @param list<mixed> $ruleStores
+     * @return list<string>
+     */
+    private static function scopedStoreGuids(array $ruleStores): array
+    {
+        $branchStores = self::activeStoreGuids();
+        $ruleStores = array_values(array_filter(array_map(
+            static fn ($guid): string => trim((string) $guid),
+            $ruleStores
+        ), static fn (string $guid): bool => $guid !== ''));
+        if ($branchStores === []) {
+            return $ruleStores;
+        }
+        if ($ruleStores === []) {
+            return $branchStores;
+        }
+
+        $allowed = [];
+        foreach ($branchStores as $guid) {
+            $allowed[strtolower($guid)] = true;
+        }
+        $intersection = [];
+        foreach ($ruleStores as $guid) {
+            if (isset($allowed[strtolower($guid)])) {
+                $intersection[] = $guid;
+            }
+        }
+
+        return $intersection !== [] ? $intersection : $branchStores;
+    }
+
     private static function normalizeIpListText(string $text): string
     {
         $ips = [];
@@ -926,6 +992,8 @@ final class PriceCheckerService
             'use_offer_prices' => $config['slideshow_use_offer_prices'] ?? false,
             'manual' => $config['slideshow_material_guids'] ?? [],
             'count' => (int) ($config['slideshow_count'] ?? 5),
+            'branch' => is_array(PriceCheckerBranchService::active()) ? (PriceCheckerBranchService::active()['slug'] ?? '') : '',
+            'stores' => self::activeStoreGuids(),
         ], JSON_UNESCAPED_UNICODE));
     }
 

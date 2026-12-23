@@ -7,6 +7,7 @@ require dirname(__DIR__, 2) . '/bootstrap.php';
 use Portal\Auth\WebSession;
 use Portal\Services\ApiClient;
 use Portal\Services\MaterialBatchService;
+use Portal\Services\PriceCheckerBranchService;
 use Portal\Services\PriceCheckerService;
 use Portal\Services\SpecialOfferService;
 
@@ -42,6 +43,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'clear_slideshow_cache') {
         PriceCheckerService::clearLookupCaches();
         $flashOk = 'تم مسح ذاكرة التخزين المؤقت لإعلانات الشاشة ونتائج المسح.';
+    } elseif ($action === 'save_branches') {
+        try {
+            $rawBranches = $_POST['branches'] ?? [];
+            if (!is_array($rawBranches)) {
+                $rawBranches = [];
+            }
+            PriceCheckerBranchService::saveAll($rawBranches);
+            PriceCheckerService::clearLookupCaches();
+            $flashOk = 'تم حفظ فروع فاحص الأسعار.';
+        } catch (Throwable $e) {
+            $flashError = $e->getMessage();
+        }
     } else {
         try {
             $mode = trim((string) ($_POST['slideshow_mode'] ?? 'filter'));
@@ -144,6 +157,10 @@ try {
 } catch (Throwable $exception) {
     $flashError = $flashError !== '' ? $flashError : ('تعذر تحميل العروض الخاصة: ' . $exception->getMessage());
 }
+
+$branches = PriceCheckerBranchService::all();
+$branchIps = PriceCheckerBranchService::allBranchIps();
+$ipAllowedForViewer = $ipAllowedForViewer || ($viewerIp !== '' && in_array($viewerIp, $branchIps, true));
 
 $currentRoute = '/dashboard/price-checker.php';
 $extraScripts = '<script src="/assets/dashboard/price-checker-slideshow.js" defer></script>';

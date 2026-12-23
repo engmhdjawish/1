@@ -14,9 +14,20 @@ declare(strict_types=1);
 /** @var bool $showProductImage */
 /** @var string $catalogUrl */
 /** @var string $settingsUrl */
+/** @var string $branchName */
+/** @var string $priceDisplay */
+/** @var string $endpointBase */
 $catalogUrl = $catalogUrl ?? 'store.php';
 $settingsUrl = $settingsUrl ?? 'price-checker-settings.php';
 $showProductImage = $showProductImage ?? true;
+$branchName = $branchName ?? '';
+$priceDisplay = in_array(($priceDisplay ?? 'both'), ['syp', 'usd', 'both'], true) ? $priceDisplay : 'both';
+$endpointBase = $endpointBase ?? ($self . '?');
+$showSyp = $priceDisplay !== 'usd';
+$showUsd = $priceDisplay !== 'syp';
+$fonts = \LightPortal\PriceCheckerFonts::normalize($fonts ?? []);
+$fontCss = \LightPortal\PriceCheckerFonts::css($fonts);
+$fontStylesheet = \LightPortal\PriceCheckerFonts::stylesheetUrl($fonts);
 ?>
 <!DOCTYPE html>
 <html dir="rtl" lang="ar">
@@ -45,6 +56,12 @@ $showProductImage = $showProductImage ?? true;
     };
   </script>
   <link rel="stylesheet" href="css/price-checker.css" />
+  <?php if ($fontStylesheet !== ''): ?>
+    <link rel="stylesheet" href="<?= h($fontStylesheet) ?>" />
+  <?php endif; ?>
+  <?php if ($fontCss !== ''): ?>
+    <style id="pc-font-overrides"><?= $fontCss ?></style>
+  <?php endif; ?>
 </head>
 <body class="text-on-surface bg-surface">
 
@@ -64,6 +81,9 @@ $showProductImage = $showProductImage ?? true;
             <span class="logo-text hidden"><?= h($siteName) ?></span>
           <?php else: ?>
             <span class="logo-text"><?= h($siteName) ?></span>
+          <?php endif; ?>
+          <?php if ($branchName !== ''): ?>
+            <p class="lp-pc-branch-name"><?= h($branchName) ?></p>
           <?php endif; ?>
           <div class="lp-pc-header-links">
             <a href="<?= h($catalogUrl) ?>" class="lp-pc-catalog-link" title="كتالوج المعرض">الكتالوج</a>
@@ -98,11 +118,11 @@ $showProductImage = $showProductImage ?? true;
             <p id="promo-name" class="font-extrabold text-zinc-900 leading-snug line-clamp-2"></p>
             <div class="flex gap-2">
               <div id="promo-price-sp-box" class="hidden flex-1 bg-primary/10 border border-primary/15 text-center">
-                <p class="text-primary font-bold">ل.س</p>
+                <p id="promo-price-sp-label" class="text-primary font-bold">ل.س</p>
                 <p id="promo-price-sp" class="font-extrabold text-primary tabular-nums leading-none"></p>
               </div>
               <div id="promo-price-usd-box" class="hidden flex-1 bg-tertiary/10 border border-tertiary/15 text-center">
-                <p class="text-tertiary font-bold">USD</p>
+                <p id="promo-price-usd-label" class="text-tertiary font-bold">USD</p>
                 <p id="promo-price-usd" class="font-extrabold text-tertiary tabular-nums leading-none"></p>
               </div>
             </div>
@@ -186,8 +206,8 @@ $showProductImage = $showProductImage ?? true;
         <?php endif; ?>
       </div>
       <div class="flex flex-col items-start gap-0.5 flex-1 overflow-hidden ml-4 min-w-0">
-        <h1 id="product-badge-name" class="text-zinc-900 font-extrabold text-2xl md:text-4xl lg:text-5xl leading-tight break-words line-clamp-2 w-full">اسم المنتج</h1>
-        <p id="product-barcode" class="font-mono text-xs md:text-sm text-zinc-400 truncate w-full"></p>
+        <h1 id="product-badge-name" class="pc-product-name text-zinc-900 font-extrabold leading-tight break-words line-clamp-2 w-full">اسم المنتج</h1>
+        <p id="product-barcode" class="pc-product-barcode font-mono text-zinc-400 truncate w-full"></p>
       </div>
       <div class="absolute bottom-0 left-0 w-full h-1.5 bg-zinc-100">
         <div id="product-progress-bar" class="h-full bg-primary" style="width:100%"></div>
@@ -208,8 +228,8 @@ $showProductImage = $showProductImage ?? true;
             <div id="product-image-empty" class="pc-product-image-empty">لا توجد صورة</div>
           </div>
         </div>
-        <div id="product-prices-normal" class="pc-prices-normal">
-        <div id="price-card-sp" class="pc-price-card pc-price-card--syp">
+        <div id="product-prices-normal" class="pc-prices-normal<?= $priceDisplay === 'both' ? '' : ' pc-prices-normal--single' ?>">
+        <div id="price-card-sp" class="pc-price-card pc-price-card--syp<?= $showSyp ? '' : ' hidden' ?>"<?= $showSyp ? '' : ' hidden' ?>>
           <div class="pc-price-card__body pc-price-card__body--syp">
             <span class="pc-price-card__currency pc-price-card__currency--syp">SYP</span>
             <div class="pc-price-stack">
@@ -224,7 +244,7 @@ $showProductImage = $showProductImage ?? true;
             <div id="price-sp-box" class="pc-price-stack__value pc-price-stack__value--footer text-white">0</div>
           </div>
         </div>
-        <div id="price-card-usd" class="pc-price-card pc-price-card--usd">
+        <div id="price-card-usd" class="pc-price-card pc-price-card--usd<?= $showUsd ? '' : ' hidden' ?>"<?= $showUsd ? '' : ' hidden' ?>>
           <div class="pc-price-card__body pc-price-card__body--usd">
             <span class="pc-price-card__currency pc-price-card__currency--usd">USD</span>
             <div class="pc-price-stack">
@@ -288,18 +308,19 @@ $showProductImage = $showProductImage ?? true;
 
   <script>
     window.PRICE_CHECKER = {
-      apiUrl: <?= json_encode($self . '?action=lookup&barcode=', JSON_UNESCAPED_UNICODE) ?>,
-      warmupUrl: <?= json_encode($self . '?action=warmup', JSON_UNESCAPED_UNICODE) ?>,
-      promoUrl: <?= json_encode($self . '?action=slideshow', JSON_UNESCAPED_UNICODE) ?>,
-      storeQtyUrl: <?= json_encode($self . '?action=store-quantities&guid=', JSON_UNESCAPED_UNICODE) ?>,
-      searchUrl: <?= json_encode($self . '?action=search&q=', JSON_UNESCAPED_UNICODE) ?>,
-      lookupGuidUrl: <?= json_encode($self . '?action=lookup-guid&guid=', JSON_UNESCAPED_UNICODE) ?>,
+      apiUrl: <?= json_encode($endpointBase . '&action=lookup&barcode=', JSON_UNESCAPED_UNICODE) ?>,
+      warmupUrl: <?= json_encode($endpointBase . '&action=warmup', JSON_UNESCAPED_UNICODE) ?>,
+      promoUrl: <?= json_encode($endpointBase . '&action=slideshow', JSON_UNESCAPED_UNICODE) ?>,
+      storeQtyUrl: <?= json_encode($endpointBase . '&action=store-quantities&guid=', JSON_UNESCAPED_UNICODE) ?>,
+      searchUrl: <?= json_encode($endpointBase . '&action=search&q=', JSON_UNESCAPED_UNICODE) ?>,
+      lookupGuidUrl: <?= json_encode($endpointBase . '&action=lookup-guid&guid=', JSON_UNESCAPED_UNICODE) ?>,
       displaySeconds: <?= (int) $displaySec ?>,
       errorSeconds: <?= (int) $errorSec ?>,
       promoInterval: <?= (int) $promoInterval ?>,
       promoShowPrice: <?= $promoShowPrice ? 'true' : 'false' ?>,
       slideshowEnabled: <?= $slideshowEnabled ? 'true' : 'false' ?>,
-      showProductImage: <?= $showProductImage ? 'true' : 'false' ?>
+      showProductImage: <?= $showProductImage ? 'true' : 'false' ?>,
+      priceDisplay: <?= json_encode($priceDisplay, JSON_UNESCAPED_UNICODE) ?>
     };
   </script>
   <script src="assets/price-checker.js" defer></script>

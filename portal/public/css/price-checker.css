@@ -387,6 +387,18 @@ body.pc-show-manual-entry .pc-barcode-form {
 }
 
 /* --- Product price cards: centered label + value stack --- */
+.pc-branch-name {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #005990;
+}
+
+.pc-price-card.hidden,
+.pc-price-card[hidden] {
+  display: none !important;
+}
+
 .pc-price-card__body {
   text-align: center;
 }

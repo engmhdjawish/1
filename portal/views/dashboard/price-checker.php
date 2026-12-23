@@ -14,6 +14,10 @@ declare(strict_types=1);
 /** @var string|null $materialFilterOptionsError */
 /** @var list<array<string, mixed>> $specialOffers */
 /** @var list<array<string, mixed>> $manualProducts */
+/** @var list<array<string, mixed>> $branches */
+/** @var list<string> $branchIps */
+$branches = $branches ?? [];
+$branchIps = $branchIps ?? [];
 
 require __DIR__ . '/partials/token-picker.php';
 ?>
@@ -68,7 +72,7 @@ require __DIR__ . '/partials/token-picker.php';
       </div>
       <div>
         <dt class="text-text-muted font-bold">IPs مسموحة</dt>
-        <dd class="mt-0.5"><?= count($allowedIps) ?> عنوان</dd>
+        <dd class="mt-0.5"><?= count(array_unique(array_merge($allowedIps, $branchIps))) ?> عنوان</dd>
       </div>
       <div>
         <dt class="text-text-muted font-bold">هل يمكنك فتح الشاشة الآن؟</dt>
@@ -83,6 +87,8 @@ require __DIR__ . '/partials/token-picker.php';
     </dl>
   </div>
 </div>
+
+<?php require __DIR__ . '/partials/price-checker-branches.php'; ?>
 
 <form method="post" class="space-y-6">
   <input type="hidden" name="action" value="save">

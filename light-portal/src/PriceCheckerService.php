@@ -14,15 +14,78 @@ final class PriceCheckerService
     private const BARCODE_CACHE_MAX = 400;
     private const SLIDESHOW_CACHE_TTL = 300;
 
+    public const BRANCH_COOKIE = 'light_pc_branch';
+
     /** @var array<string, array{exp: int, data: array<string, mixed>}> */
     private static array $barcodeMemory = [];
+
+    /** @var array{id: string, name: string, price_display: string, store_guids: list<string>}|null */
+    private static ?array $activeBranch = null;
+
+    /**
+     * Bind the kiosk to a branch from the query string or the device cookie.
+     *
+     * @return array{id: string, name: string, price_display: string, store_guids: list<string>}
+     */
+    public static function bindRequest(bool $remember = true): array
+    {
+        $requested = trim((string) ($_GET['branch'] ?? $_POST['branch'] ?? ''));
+        $fromQuery = $requested !== '';
+        if ($requested === '') {
+            $requested = trim((string) ($_COOKIE[self::BRANCH_COOKIE] ?? ''));
+        }
+
+        $branch = $requested !== '' ? LocalSettingsStore::branchById($requested) : null;
+        if ($branch === null) {
+            $branch = LocalSettingsStore::defaultBranch();
+        }
+
+        self::$activeBranch = $branch;
+        if ($remember && ($fromQuery || $requested !== '')) {
+            self::rememberBranch((string) $branch['id']);
+        }
+
+        return $branch;
+    }
+
+    /**
+     * @return array{id: string, name: string, price_display: string, store_guids: list<string>}
+     */
+    public static function activeBranch(): array
+    {
+        if (self::$activeBranch === null) {
+            return self::bindRequest(false);
+        }
+
+        return self::$activeBranch;
+    }
+
+    public static function needsBranchChoice(): bool
+    {
+        if (count(LocalSettingsStore::branches()) < 2) {
+            return false;
+        }
+        $requested = trim((string) ($_GET['branch'] ?? ''));
+        if ($requested !== '' && LocalSettingsStore::branchById($requested) !== null) {
+            return false;
+        }
+        $cookie = trim((string) ($_COOKIE[self::BRANCH_COOKIE] ?? ''));
+
+        return $cookie === '' || LocalSettingsStore::branchById($cookie) === null;
+    }
+
+    /** @return list<string> */
+    public static function activeStoreGuids(): array
+    {
+        return self::activeBranch()['store_guids'];
+    }
 
     /** @return array<string, mixed> */
     public static function config(): array
     {
         $all = LocalSettingsStore::all();
         $pc = is_array($all['price_checker'] ?? null) ? $all['price_checker'] : [];
-        $storeGuids = LocalSettingsStore::storeGuids();
+        $branch = self::activeBranch();
 
         return [
             'enabled' => array_key_exists('enabled', $pc) ? (bool) $pc['enabled'] : true,
@@ -34,7 +97,11 @@ final class PriceCheckerService
             'slideshow_interval_ms' => self::clampInt((int) ($pc['slideshow_interval_ms'] ?? 20000), 3000, 120000, 20000),
             'slideshow_show_price' => array_key_exists('slideshow_show_price', $pc) ? (bool) $pc['slideshow_show_price'] : true,
             'show_product_image' => array_key_exists('show_product_image', $pc) ? (bool) $pc['show_product_image'] : true,
-            'store_guids' => $storeGuids,
+            'fonts' => PriceCheckerFonts::normalize($pc['fonts'] ?? []),
+            'store_guids' => $branch['store_guids'],
+            'price_display' => $branch['price_display'],
+            'branch_id' => $branch['id'],
+            'branch_name' => $branch['name'],
         ];
     }
 
@@ -51,8 +118,8 @@ final class PriceCheckerService
             return null;
         }
 
-        $storesKey = implode(',', LocalSettingsStore::storeGuids());
-        $cacheKey = hash('sha256', 'lp-pc|v2|' . strtolower($barcode) . '|' . $storesKey);
+        $storesKey = implode(',', self::activeStoreGuids());
+        $cacheKey = hash('sha256', 'lp-pc|v3|' . self::activeBranch()['id'] . '|' . strtolower($barcode) . '|' . $storesKey);
         $cached = self::readBarcodeCache($cacheKey);
         if ($cached !== null) {
             return $cached;
@@ -123,8 +190,11 @@ final class PriceCheckerService
     public static function clearCaches(): void
     {
         self::$barcodeMemory = [];
-        foreach (['cache/price-checker-barcodes.json', 'cache/price-checker-slideshow.json'] as $relative) {
-            $path = light_storage_path($relative);
+        $barcodeCache = light_storage_path('cache/price-checker-barcodes.json');
+        if (is_file($barcodeCache)) {
+            @unlink($barcodeCache);
+        }
+        foreach (glob(light_storage_path('cache/price-checker-slideshow*.json')) ?: [] as $path) {
             if (is_file($path)) {
                 @unlink($path);
             }
@@ -137,7 +207,7 @@ final class PriceCheckerService
      */
     public static function withStoreScope(array $query): array
     {
-        $storeGuids = LocalSettingsStore::storeGuids();
+        $storeGuids = self::activeStoreGuids();
         if ($storeGuids !== []) {
             $query['storeGuids'] = implode(',', $storeGuids);
         }
@@ -224,7 +294,7 @@ final class PriceCheckerService
             $rows = is_array($response['data'] ?? null) ? $response['data'] : [];
         }
 
-        $allowed = LocalSettingsStore::storeGuids();
+        $allowed = self::activeStoreGuids();
         $allowedMap = [];
         foreach ($allowed as $guid) {
             $allowedMap[strtolower($guid)] = true;
@@ -360,8 +430,9 @@ final class PriceCheckerService
     /** @return list<array<string, mixed>> */
     private static function loadSlideshowPool(bool $forceRefresh): array
     {
-        $storesKey = implode(',', LocalSettingsStore::storeGuids());
-        $path = light_storage_path('cache/price-checker-slideshow.json');
+        $branchId = self::activeBranch()['id'];
+        $storesKey = $branchId . '|' . implode(',', self::activeStoreGuids());
+        $path = light_storage_path('cache/price-checker-slideshow-' . $branchId . '.json');
         if (!$forceRefresh && is_readable($path)) {
             $raw = file_get_contents($path);
             $decoded = is_string($raw) ? json_decode($raw, true) : null;
@@ -480,6 +551,22 @@ final class PriceCheckerService
             @mkdir($dir, 0775, true);
         }
         @file_put_contents($path, json_encode($decoded, JSON_UNESCAPED_UNICODE));
+    }
+
+    private static function rememberBranch(string $branchId): void
+    {
+        if (headers_sent()) {
+            $_COOKIE[self::BRANCH_COOKIE] = $branchId;
+
+            return;
+        }
+        setcookie(self::BRANCH_COOKIE, $branchId, [
+            'expires' => time() + 86400 * 365,
+            'path' => '/',
+            'httponly' => false,
+            'samesite' => 'Lax',
+        ]);
+        $_COOKIE[self::BRANCH_COOKIE] = $branchId;
     }
 
     private static function clampInt(int $value, int $min, int $max, int $fallback): int

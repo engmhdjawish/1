@@ -11,6 +11,14 @@ declare(strict_types=1);
 /** @var int $promoInterval */
 /** @var bool $promoShowPrice */
 /** @var bool $slideshowEnabled */
+/** @var string $priceDisplay */
+/** @var string $branchName */
+/** @var string $endpointBase */
+$priceDisplay = in_array(($priceDisplay ?? 'both'), ['syp', 'usd', 'both'], true) ? $priceDisplay : 'both';
+$branchName = $branchName ?? '';
+$endpointBase = $endpointBase ?? ($self . '?');
+$showSyp = $priceDisplay !== 'usd';
+$showUsd = $priceDisplay !== 'syp';
 ?>
 <!DOCTYPE html>
 <html dir="rtl" lang="ar">
@@ -58,6 +66,9 @@ declare(strict_types=1);
             <span class="logo-text hidden"><?= h($siteName) ?></span>
           <?php else: ?>
             <span class="logo-text"><?= h($siteName) ?></span>
+          <?php endif; ?>
+          <?php if ($branchName !== ''): ?>
+            <p class="pc-branch-name"><?= h($branchName) ?></p>
           <?php endif; ?>
         </div>
         <div id="clock" class="ss-clock tabular-nums"></div>
@@ -186,8 +197,8 @@ declare(strict_types=1);
       </div>
     </div>
     <main id="product-main" class="pc-product-main flex-1 p-4 md:p-8 flex flex-col gap-4 md:gap-6 overflow-hidden bg-[#f0f2f5] min-h-0">
-      <div id="product-prices-normal" class="pc-prices-normal grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-8 flex-1 min-h-0">
-        <div id="price-card-sp" class="pc-price-card pc-price-card--syp bg-white rounded-3xl shadow-xl border flex flex-col overflow-hidden">
+      <div id="product-prices-normal" class="pc-prices-normal grid grid-cols-1 <?= $priceDisplay === 'both' ? 'lg:grid-cols-2' : '' ?> gap-4 md:gap-8 flex-1 min-h-0">
+        <div id="price-card-sp" class="pc-price-card pc-price-card--syp bg-white rounded-3xl shadow-xl border flex flex-col overflow-hidden<?= $showSyp ? '' : ' hidden' ?>"<?= $showSyp ? '' : ' hidden' ?>>
           <div class="pc-price-card__body flex-1 flex flex-col items-center justify-center p-5 md:p-6 bg-gradient-to-br from-primary/5 to-transparent relative min-h-[180px]">
             <span class="pc-price-card__currency absolute top-4 right-6 bg-primary text-white px-5 py-1.5 font-extrabold text-lg rounded-full">SYP</span>
             <div class="pc-price-stack">
@@ -202,7 +213,7 @@ declare(strict_types=1);
             <div id="price-sp-box" class="pc-price-stack__value pc-price-stack__value--footer text-white">0</div>
           </div>
         </div>
-        <div id="price-card-usd" class="pc-price-card pc-price-card--usd bg-white rounded-3xl shadow-xl border flex flex-col overflow-hidden">
+        <div id="price-card-usd" class="pc-price-card pc-price-card--usd bg-white rounded-3xl shadow-xl border flex flex-col overflow-hidden<?= $showUsd ? '' : ' hidden' ?>"<?= $showUsd ? '' : ' hidden' ?>>
           <div class="pc-price-card__body flex-1 flex flex-col items-center justify-center p-5 md:p-6 bg-gradient-to-br from-tertiary/5 to-transparent relative min-h-[180px]">
             <span class="pc-price-card__currency absolute top-4 right-6 bg-tertiary text-white px-5 py-1.5 font-extrabold text-lg rounded-full">USD</span>
             <div class="pc-price-stack">
@@ -232,14 +243,15 @@ declare(strict_types=1);
 
   <script>
     window.PRICE_CHECKER = {
-      apiUrl: <?= json_encode($self . '?action=lookup&barcode=', JSON_UNESCAPED_UNICODE) ?>,
-      warmupUrl: <?= json_encode($self . '?action=warmup', JSON_UNESCAPED_UNICODE) ?>,
-      promoUrl: <?= json_encode($self . '?action=slideshow', JSON_UNESCAPED_UNICODE) ?>,
+      apiUrl: <?= json_encode($endpointBase . '&action=lookup&barcode=', JSON_UNESCAPED_UNICODE) ?>,
+      warmupUrl: <?= json_encode($endpointBase . '&action=warmup', JSON_UNESCAPED_UNICODE) ?>,
+      promoUrl: <?= json_encode($endpointBase . '&action=slideshow', JSON_UNESCAPED_UNICODE) ?>,
       displaySeconds: <?= (int) $displaySec ?>,
       errorSeconds: <?= (int) $errorSec ?>,
       promoInterval: <?= (int) $promoInterval ?>,
       promoShowPrice: <?= $promoShowPrice ? 'true' : 'false' ?>,
-      slideshowEnabled: <?= $slideshowEnabled ? 'true' : 'false' ?>
+      slideshowEnabled: <?= $slideshowEnabled ? 'true' : 'false' ?>,
+      priceDisplay: <?= json_encode($priceDisplay, JSON_UNESCAPED_UNICODE) ?>
     };
   </script>
   <script src="<?= h(portal_asset_url('/assets/price-checker.js')) ?>" defer></script>
