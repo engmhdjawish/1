@@ -273,8 +273,8 @@
     const nameEl = $('product-badge-name');
     if (nameEl) {
       nameEl.textContent = name;
-      nameEl.className = 'text-zinc-900 font-extrabold leading-tight break-words line-clamp-2 w-full '
-        + (name.length > 40 ? 'text-xl md:text-3xl' : 'text-2xl md:text-4xl lg:text-5xl');
+      nameEl.classList.remove('pc-product-name--pending');
+      nameEl.classList.toggle('pc-product-name--long', name.length > 40);
     }
     const barcodeEl = $('product-barcode');
     if (barcodeEl) {
@@ -461,7 +461,8 @@
     const nameEl = $('product-badge-name');
     if (nameEl) {
       nameEl.textContent = 'جاري التحميل...';
-      nameEl.className = 'text-zinc-500 font-extrabold text-2xl md:text-3xl leading-tight break-words line-clamp-2 w-full';
+      nameEl.classList.add('pc-product-name--pending');
+      nameEl.classList.remove('pc-product-name--long');
     }
     const barcodeEl = $('product-barcode');
     if (barcodeEl) barcodeEl.textContent = barcode;

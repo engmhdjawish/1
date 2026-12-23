@@ -97,6 +97,7 @@ final class PriceCheckerService
             'slideshow_interval_ms' => self::clampInt((int) ($pc['slideshow_interval_ms'] ?? 20000), 3000, 120000, 20000),
             'slideshow_show_price' => array_key_exists('slideshow_show_price', $pc) ? (bool) $pc['slideshow_show_price'] : true,
             'show_product_image' => array_key_exists('show_product_image', $pc) ? (bool) $pc['show_product_image'] : true,
+            'fonts' => PriceCheckerFonts::normalize($pc['fonts'] ?? []),
             'store_guids' => $branch['store_guids'],
             'price_display' => $branch['price_display'],
             'branch_id' => $branch['id'],
