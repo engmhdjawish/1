@@ -293,6 +293,7 @@ final class PriceCheckerService
         }
 
         $material = self::hydrateMaterialForLookup($material);
+        $material = self::withBranchQuantity($material);
         $offerOverlay = SpecialOfferService::pricingOverlay($material);
         $result = self::mapLookupMaterial($material, $offerOverlay);
         self::writeBarcodeCache($cacheKey, $result);
@@ -303,17 +304,14 @@ final class PriceCheckerService
     /** @return array<string, mixed>|null */
     private static function fetchMaterialByBarcode(string $barcode): ?array
     {
-        foreach ([3, 12] as $pageSize) {
+        $pageSize = 50;
+        for ($page = 1; $page <= 4; $page++) {
             $query = [
                 'keyword' => $barcode,
-                'page' => 1,
+                'page' => $page,
                 'pageSize' => $pageSize,
                 'includeTotalCount' => 'false',
             ];
-            $storeGuids = self::activeStoreGuids();
-            if ($storeGuids !== []) {
-                $query['storeGuids'] = implode(',', $storeGuids);
-            }
             $response = ApiClient::get('/api/materials', $query, 12);
 
             if (!($response['ok'] ?? false)) {
@@ -329,7 +327,7 @@ final class PriceCheckerService
                 return $material;
             }
 
-            if ($items === []) {
+            if (count($items) < $pageSize) {
                 return null;
             }
         }
@@ -415,6 +413,48 @@ final class PriceCheckerService
         return $material;
     }
 
+    /**
+     * @param array<string, mixed> $material
+     * @return array<string, mixed>
+     */
+    private static function withBranchQuantity(array $material): array
+    {
+        $storeGuids = self::activeStoreGuids();
+        if ($storeGuids === []) {
+            return $material;
+        }
+
+        $guid = trim((string) ($material['materialGuid'] ?? $material['MaterialGuid'] ?? ''));
+        $quantity = 0.0;
+        if ($guid !== '' && preg_match('/^[0-9a-f-]{36}$/i', $guid)) {
+            try {
+                $response = ApiClient::get('/api/materials/' . rawurlencode($guid) . '/store-quantities', [], 20);
+                $rows = (($response['ok'] ?? false) && is_array($response['data'] ?? null)) ? $response['data'] : [];
+                $allowed = [];
+                foreach ($storeGuids as $storeGuid) {
+                    $allowed[strtolower($storeGuid)] = true;
+                }
+                foreach ($rows as $row) {
+                    if (!is_array($row)) {
+                        continue;
+                    }
+                    $storeGuid = strtolower(trim((string) ($row['storeGuid'] ?? $row['StoreGuid'] ?? '')));
+                    if ($storeGuid === '' || !isset($allowed[$storeGuid])) {
+                        continue;
+                    }
+                    $quantity += (float) ($row['quantity'] ?? $row['Quantity'] ?? 0);
+                }
+            } catch (\Throwable) {
+                $quantity = 0.0;
+            }
+        }
+
+        $material['warehouseQuantity'] = $quantity;
+        $material['WarehouseQuantity'] = $quantity;
+
+        return $material;
+    }
+
     /** @param array<string, mixed> $material @return array<string, mixed> */
     private static function hydrateMaterialForLookup(array $material): array
     {
@@ -425,7 +465,7 @@ final class PriceCheckerService
         }
 
         try {
-            $fetched = MaterialBatchService::fetchByGuids([$guid], 12, self::activeStoreGuids());
+            $fetched = MaterialBatchService::fetchByGuids([$guid], 12);
             $full = $fetched[$guid] ?? null;
             if (is_array($full)) {
                 return self::normalizeMaterialRow(array_merge($material, $full));
@@ -455,7 +495,7 @@ final class PriceCheckerService
         $branch = PriceCheckerBranchService::active();
         $branchKey = is_array($branch) ? (string) ($branch['slug'] ?? '') : '';
 
-        return hash('sha256', 'v5|' . $branchKey . '|' . implode(',', self::activeStoreGuids()) . '|' . strtolower(trim($barcode)));
+        return hash('sha256', 'v6|' . $branchKey . '|' . implode(',', self::activeStoreGuids()) . '|' . strtolower(trim($barcode)));
     }
 
     /** @return array<string, mixed>|null */
@@ -788,7 +828,12 @@ final class PriceCheckerService
             if (!is_array($item)) {
                 continue;
             }
-            foreach (['barcode', 'barCode', 'barCode2', 'barCode3', 'materialCode', 'code'] as $field) {
+            foreach ([
+                'barcode', 'Barcode', 'barCode', 'BarCode',
+                'barcode2', 'Barcode2', 'barCode2', 'BarCode2',
+                'barcode3', 'Barcode3', 'barCode3', 'BarCode3',
+                'materialCode', 'MaterialCode', 'code', 'Code',
+            ] as $field) {
                 $value = trim((string) ($item[$field] ?? ''));
                 if ($value !== '' && strcasecmp($value, $barcode) === 0) {
                     return $item;

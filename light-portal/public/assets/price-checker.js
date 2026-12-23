@@ -828,6 +828,10 @@
         headers: { Accept: 'application/json' },
       });
       const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        results.innerHTML = '<p class="pc-modal__empty">' + escapeHtml(data.message || 'تعذر البحث في المواد') + '</p>';
+        return;
+      }
       const items = Array.isArray(data.items) ? data.items : [];
       if (!items.length) {
         results.innerHTML = '<p class="pc-modal__empty">لا نتائج</p>';
